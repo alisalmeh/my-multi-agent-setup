@@ -1,0 +1,58 @@
+{
+  "claude": [
+    {
+      "id": "claude-personal",
+      "provider": "claude",
+      "label": "Claude 5X",
+      "badge": "5X",
+      "descriptor": "Personal account",
+      "title": "Claude Personal",
+      "accent": "#D97757",
+      "badgeBackground": "#3E2F2E",
+      "iconBackground": "#3a2c2e",
+      "home": "~/.claude",
+      "shortcut": "cmd+opt+1"
+    },
+    {
+      "id": "claude-work",
+      "provider": "claude",
+      "label": "Claude 10X",
+      "badge": "10X",
+      "descriptor": "Work account",
+      "title": "Claude Work",
+      "accent": "#CBA6F7",
+      "badgeBackground": "#38314A",
+      "iconBackground": "#352f48",
+      "home": "~/.claude-work",
+      "shortcut": "cmd+opt+2"
+    }
+  ],
+  "codex": [
+    {
+      "id": "codex",
+      "provider": "codex",
+      "label": "Codex",
+      "badge": "Codex",
+      "descriptor": "OpenAI account",
+      "title": "Codex",
+      "accent": "#E5E7EB",
+      "iconStroke": "#3d3f53",
+      "iconFill": "#e6e6f0",
+      "iconBackground": "#292a3b",
+      "home": "~/.codex",
+      "shortcut": "cmd+opt+ctrl+x"
+    },
+    {
+      "id": "codex-work",
+      "provider": "codex",
+      "label": "Codex Work",
+      "badge": "Work",
+      "descriptor": "Second OpenAI account",
+      "title": "Codex Work",
+      "accent": "#86DFD0",
+      "iconBackground": "#24393a",
+      "home": "~/.codex-work",
+      "shortcut": "cmd+opt+ctrl+z"
+    }
+  ]
+}

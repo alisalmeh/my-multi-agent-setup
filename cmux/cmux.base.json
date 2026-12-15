@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.githubusercontent.com/manaflow-ai/cmux/main/web/data/cmux.schema.json",
+  "schemaVersion": 1,
+  "shortcuts": {
+    "bindings": {
+      "newTab": ""
+    }
+  },
+  "app": {
+    "appearance": "dark",
+    "accentColor": "#C79BEA",
+    "minimalMode": false
+  },
+  "paneBorderColor": "#2F3145",
+  "activePaneBorderColor": "#45475F",
+  "surfaceTabBar": {
+    "fontSize": 13
+  },
+  "sidebar": {
+    "fontSize": 12.5,
+    "compactAgentStatus": true,
+    "pathLastSegmentOnly": true,
+    "notificationMessageLineLimit": 1,
+    "showLog": false
+  },
+  "workspaceColors": {
+    "subtleSelection": true,
+    "selectionColor": "#433E53"
+  },
+  "actions": {
+    "antigravity": {
+      "type": "agent",
+      "agent": "agy",
+      "title": "Antigravity",
+      "subtitle": "Open Google Antigravity in a new tab",
+      "shortcut": "cmd+opt+ctrl+a",
+      "icon": {
+        "type": "image",
+        "path": "./icons/antigravity.svg"
+      }
+    },
+    "gemini": {
+      "type": "command",
+      "command": "if command -v gemini >/dev/null 2>&1; then gemini; else agy; fi",
+      "target": "newTabInCurrentPane",
+      "title": "Gemini",
+      "subtitle": "Open Gemini in a new tab",
+      "icon": {
+        "type": "image",
+        "path": "./icons/toolbar/gemini.svg"
+      }
+    }
+  }
+}

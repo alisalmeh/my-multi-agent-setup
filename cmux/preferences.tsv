@@ -1,0 +1,36 @@
+# cmux appearance preferences (Settings window values that are not in cmux.json).
+# Format: key<TAB>type<TAB>value. Applied by install.sh with `defaults write com.cmuxterm.app`.
+appearanceMode	string	dark
+appAccentColor	string	custom
+appAccentColorCustomHex	string	#C79BEA
+paneBorderColor	string	#2F3145
+activePaneBorderColor	string	#45475F
+browserThemeMode	string	system
+closeWorkspaceOnLastSurfaceShortcut	bool	true
+workspacePresentationMode	string	standard
+notificationPaneFlashThemeColor	bool	false
+rightSidebar.mode	string	sessions
+cmux.settings.sidebarFontSize	float	12.5
+cmux.settings.surfaceTabBarFontSize	float	13
+customSidebars.beta.enabled	bool	true
+cmuxExtensionSidebarProviderId	string	cmux.sidebar.custom.workspaces-indigo
+sidebarAppearanceDefaultsVersion	int	1
+sidebarBlendMode	string	withinWindow
+sidebarBlurOpacity	float	1
+sidebarBranchVerticalLayout	bool	true
+sidebarCompactAgentStatus	bool	true
+sidebarCornerRadius	float	0
+sidebarHideAllDetails	bool	false
+sidebarMaterial	string	sidebar
+sidebarNotificationMessageLineLimit	int	1
+sidebarPathLastSegmentOnly	bool	true
+sidebarPreset	string	nativeSidebar
+sidebarSelectionColorHex	string	#433E53
+sidebarShowAgentUsage	bool	true
+sidebarShowLog	bool	false
+sidebarShowWorkspaceDescription	bool	true
+sidebarState	string	followWindow
+sidebarSubtleSelection	bool	true
+sidebarTintHex	string	#000000
+sidebarTintOpacity	float	0.18
+sidebarWrapWorkspaceTitles	bool	false
