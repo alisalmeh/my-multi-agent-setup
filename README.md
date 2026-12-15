@@ -4,6 +4,8 @@ A one-command setup for running **Claude Code and Codex side by side in [cmux](h
 with up to **two Claude and two Codex accounts**, a native **Session Composer** to start them,
 and a rich **Claude Code HUD**.
 
+**[Website](https://ashkanrmk.github.io/my-multi-agent-setup/)** · If it helps you, please ⭐ **star the repo**. It helps others find it.
+
 <p align="center">
   <img src="docs/screenshots/cmux-claude-codex.png" alt="Claude Code and Codex side by side in cmux" width="100%">
 </p>
