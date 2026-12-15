@@ -5,7 +5,7 @@ with up to **two Claude and two Codex accounts**, a native **Session Composer** 
 and a rich **Claude Code HUD**.
 
 <p align="center">
-  <img src="docs/screenshots/cmux-claude-session.png" alt="cmux running a Claude Code session with the HUD" width="100%">
+  <img src="docs/screenshots/cmux-claude-codex.png" alt="Claude Code and Codex side by side in cmux" width="100%">
 </p>
 
 ## Quick start
@@ -54,6 +54,17 @@ cmux workspace in that folder.
 <p align="center">
   <img src="docs/screenshots/composer-codex-models.png" alt="Codex models loaded from your Codex install" width="49%">
   <img src="docs/screenshots/composer-codex-work.png" alt="Second Codex account" width="49%">
+</p>
+
+### Every agent in its own workspace
+
+Each session opens in its own cmux workspace, named after the project and account (for example
+`acme-api · Claude 5X`). The sidebar shows all of them at once, and you can split any
+workspace to run Claude and Codex next to each other.
+
+<p align="center">
+  <img src="docs/screenshots/cmux-claude-session.png" alt="Claude Code session in cmux" width="49%">
+  <img src="docs/screenshots/cmux-codex-session.png" alt="Codex session in cmux" width="49%">
 </p>
 
 ### Two Claude accounts and two Codex accounts
