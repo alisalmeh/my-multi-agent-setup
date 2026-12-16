@@ -1,0 +1,26 @@
+name = "Codex Personal"
+title = "{{session_name}} · Codex Personal · {{project_name}}"
+color = "white"
+
+[[panes]]
+id = "codex-personal"
+type = "terminal"
+shell = "bash"
+directory = "{{project_path}}"
+commands = ["codex-personal"]
+is_focused = true
+
+[params.project_name]
+type = "text"
+description = "Project name"
+default = "Project"
+
+[params.project_path]
+type = "text"
+description = "Project directory"
+default = "~"
+
+[params.session_name]
+type = "text"
+description = "Session name or task"
+default = "New session"
