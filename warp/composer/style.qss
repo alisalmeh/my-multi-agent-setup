@@ -1,0 +1,40 @@
+QWidget {
+    background: #1A1A1E;
+    color: #ECECF0;
+    font-size: 13px;
+}
+QLabel, QFrame#projectRow QWidget { background: transparent; }
+QLabel#welcome { font-family: serif; font-size: 32px; font-weight: 600; }
+QFrame#composerCard { background: #25252A; border: 1px solid #383940; border-radius: 16px; }
+QPlainTextEdit#prompt { background: transparent; border: 0; font-size: 15px; selection-background-color: #3A3B45; }
+QLabel#muted, QLabel#hints, QLabel#projectPath, QLabel#empty { color: #A1A1AA; font-size: 11px; }
+QLabel#projectPath, QLabel#hints { color: #868691; }
+QLabel#keycap { color: #A1A1AA; font-size: 10px; padding: 1px 4px; border: 1px solid #383940; border-radius: 4px; }
+QLabel#empty { padding: 8px 10px; }
+QLabel#status { color: #ED8796; padding-left: 6px; font-size: 12px; }
+QPushButton { background: transparent; border: 1px solid transparent; }
+QPushButton#chip, QPushButton#quiet, QPushButton#star {
+    border-radius: 8px; padding: 3px 7px; color: #C0C0C9;
+}
+QPushButton#chip { min-height: 20px; }
+QPushButton#quiet, QPushButton#star { min-height: 18px; font-size: 12px; }
+QPushButton#chip:hover, QPushButton#quiet:hover, QPushButton#star:hover { background: #303139; color: #ECECF0; }
+QPushButton#star { color: #E5C890; }
+QPushButton#send { border-radius: 10px; color: #1A1A1E; font-size: 19px; font-weight: 600; }
+QPushButton#send:disabled { background: #2C2D33; color: #73737D; }
+QPushButton:focus, QLineEdit:focus { border: 1px solid #82738F; }
+QFrame#projectRow { border: none; border-radius: 8px; }
+QFrame#projectRow:hover, QFrame#projectRow[selected="true"] { background: #2C2D33; }
+QPushButton#projectName { text-align: left; border-radius: 4px; font-size: 14px; font-weight: 500; }
+QDialog#picker { background: #27282D; border: 1px solid #383940; border-radius: 12px; }
+QDialog#picker QWidget { background: transparent; }
+QDialog#picker QLineEdit { padding: 5px 8px; border-bottom: 1px solid #383940; }
+QDialog#picker QPushButton#pickerRow {
+    text-align: left; border-radius: 8px; padding: 7px 6px; min-height: 18px;
+}
+QDialog#picker QPushButton#pickerRow:hover, QDialog#picker QPushButton#pickerRow:focus,
+QDialog#picker QPushButton#pickerRow[selected="true"] { background: #36373F; }
+QScrollArea { border: none; }
+QScrollBar:vertical { width: 7px; background: transparent; margin: 0; }
+QScrollBar::handle:vertical { background: #46474F; border-radius: 3px; min-height: 24px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
