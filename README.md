@@ -1,8 +1,9 @@
 # My Multi-Agent Setup
 
-A one-command setup for running **Claude Code and Codex side by side in [cmux](https://www.cmux.dev/)**,
-with up to **two Claude and two Codex accounts**, a native **Session Composer** to start them,
-and a rich **Claude Code HUD**.
+A one-command setup for running **Claude Code and Codex side by side** in
+**[cmux](https://www.cmux.dev/) on macOS** or **[Warp](https://www.warp.dev/) on Linux**.
+Keep up to **two Claude and two Codex accounts** handy, start them with **Session Composer**,
+and see model, context and usage at a glance in the terminal.
 
 **[Website](https://ashkanrmk.github.io/my-multi-agent-setup/)** · If it helps you, please ⭐ **star the repo**. It helps others find it.
 
@@ -11,6 +12,8 @@ and a rich **Claude Code HUD**.
 </p>
 
 ## Quick start
+
+### macOS and cmux
 
 ```sh
 git clone https://github.com/ashkanRmk/my-multi-agent-setup.git ~/my-multi-agent-setup
@@ -23,11 +26,36 @@ Then quit and reopen cmux, press **⌘N**, and start your first session.
 The installer adds whatever is missing: Command Line Tools, Homebrew, cmux, Claude Code, Codex
 and the JetBrains Mono font. It also backs up every file it changes.
 
+### Linux and Warp
+
+Install **Warp Stable** and the agent CLIs you use. Then run this from the checkout.
+
+```bash
+./install-linux.sh
+```
+
+Open **Session Composer** from your application menu. Pick a folder, account, model and effort,
+then press **Ctrl+Enter** to start in a new Warp tab. In Warp, select **Multi-Agent Indigo**
+for the tab and terminal colours. In Codex, pick **Multi-Agent Indigo** from `/statusline`.
+
+<p align="center">
+  <img src="docs/screenshots/linux-composer.png" alt="Linux Session Composer with a project and prompt ready to launch" width="56%" align="middle">
+  <img src="docs/screenshots/linux-composer-accounts.png" alt="Linux Composer account picker with Personal on the left and Work on the right" width="41%" align="middle">
+</p>
+<p align="center">
+  <img src="docs/screenshots/linux-warp-codex.png" alt="A live Codex Work session in Warp with the Multi-Agent Indigo HUD" width="100%">
+</p>
+
+The installer gives Composer its own Python environment. Personal and Work profiles keep their
+own logins, settings and history. Get the prerequisites, account commands, keyboard shortcuts
+and removal instructions in the [Linux setup guide](warp/INSTALL.md).
+See [Warp differences](warp/INSTALL.md#warp-differences) for tab colours, HUDs and Preview.
+
 ## Features
 
 ### Session Composer: start any agent with one shortcut
 
-Press **⌘N** (or click an account in the toolbar). Pick a project, an account, a model and an
+On macOS, press **⌘N** (or click an account in the toolbar). Pick a project, an account, a model and an
 effort level, and optionally type a first prompt. Then press **⌘↩**. The agent starts in a new
 cmux workspace in that folder.
 
@@ -120,6 +148,8 @@ It adapts to narrow panes, and the account badge follows the account each sessio
 
 ## Shortcuts
 
+These are the macOS defaults. See the [Linux Composer shortcuts](warp/composer/README.md) for Warp.
+
 | Keys | Action |
 |---|---|
 | ⌘N | New session (Session Composer) |
@@ -132,15 +162,18 @@ It adapts to narrow panes, and the account badge follows the account each sessio
 
 ## Signing in
 
-The kit never touches logins or tokens. Each account signs in the normal way the first time you
-use it:
+The kit leaves logins and tokens in the provider's account store. On macOS, sign in the first
+time you use each account:
 
 - **Claude:** click the account's toolbar icon and log in when Claude Code asks.
 - **Codex:** run `codex login`, or `CODEX_HOME=~/.codex-work codex login` for the second account.
 
 The installer prints the exact commands at the end.
+On Linux, use the [installed account commands](warp/INSTALL.md#accounts-and-sign-in).
 
 ## Installer options
+
+On macOS:
 
 ```sh
 ./install.sh                # guided (Enter = default)
@@ -163,14 +196,15 @@ through cmux's documented config and CLI.
 
 ## Requirements
 
-- macOS 15 or later
-- Everything else is installed for you. The Gemini and Antigravity toolbar buttons only work
-  if you install those CLIs yourself.
+- **macOS 15 or later.** The installer sets up the core tools. The Gemini and Antigravity
+  toolbar buttons use their own optional CLIs.
+- **Linux with Warp Stable.** See the [Linux prerequisites](warp/INSTALL.md#requirements).
 
 ## Project layout
 
 ```
 install.sh / uninstall.sh
+install-linux.sh / uninstall-linux.sh
 config/presets.json          account defaults (labels, colours, folders, shortcuts)
 lib/generate-cmux-json.jq    builds cmux.json from your accounts
 cmux/                        base UI settings, preferences, icons, sidebar, theme
@@ -178,9 +212,10 @@ ghostty/                     terminal config + Cmux Indigo theme
 claude/statusline.sh         the HUD
 templates/                   tinted toolbar icon templates
 composer/                    Session Composer (Swift, no dependencies)
+warp/                        Linux Composer, Warp theme and tabs, account launchers and HUDs
 ```
 
-Your accounts are saved in `~/.config/cmux-kit/accounts.json`. Edit it and re-run
+On macOS, accounts are saved in `~/.config/cmux-kit/accounts.json`. Edit it and re-run
 `./install.sh` to change labels, colours or folders.
 
 ## License
