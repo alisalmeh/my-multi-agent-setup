@@ -1,6 +1,6 @@
 # Multi-Agent Indigo for Codex
 
-Use the Multi-Agent Indigo Warp theme and JetBrains Mono Nerd Font for the rounded badge caps, folder and branch glyphs. The provider uses Python 3.9+ with only the standard library. Git is optional.
+Use **Multi-Agent Indigo** in Warp and JetBrains Mono Nerd Font for the folder and branch glyphs. The provider uses Python 3.9+ with the standard library. Git is optional.
 
 From the repository root on the Codex app-server host, register each home you use.
 
@@ -14,6 +14,6 @@ Start a fresh conversation with the same home, for example `CODEX_HOME="$HOME/.c
 
 The explicit server environment keeps the badge tied to the configured home. The provider matches resolved paths in [accounts.example.json](../accounts.example.json). For custom homes or colors, add `--env "MULTI_AGENT_ACCOUNTS_FILE=/absolute/path/to/accounts.json"` before `-- python3`. Unmatched homes have no badge. Keep the version manifest beside the script.
 
-The second row shows context tokens used versus capacity and allowance **consumed**. Colors change at 50% and 80%. Reset clocks use host local time. With multiple quotas only the Codex pool is shown. Unknown window lengths are skipped. The branch comes from Git in the thread directory and disappears on detached HEAD. The snapshot has no session start or elapsed time, so duration is omitted. Codex handles wrapping at the available width.
+The first row shows model, effort, the account label and workspace. The second keeps context and allowance **consumed** together. Colours change at 50% and 80%, and reset timers show the time remaining. When the snapshot contains multiple pools, the HUD uses the Codex pool. Codex handles wrapping and supplies the terminal colours. The meter and account label remain distinct with `NO_COLOR` enabled. [Codex status line reference](https://github.com/openai/codex/blob/main/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)
 
 Run the stdio tests with `cd warp/codex && python3 -B -m unittest -v`.

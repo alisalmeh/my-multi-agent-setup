@@ -60,10 +60,13 @@ fi
 # there; CLAUDE_CONFIG_DIR covers the moment before one exists. The badge text and
 # colours come from the account metadata.
 # Any directory not listed there gets no badge.
-case $transcript in
-  */projects/*) profile=${transcript%%/projects/*} ;;
-  *) profile=${CLAUDE_CONFIG_DIR:-$HOME/.claude} ;;
-esac
+profile=${CLAUDE_CONFIG_DIR:-}
+if [[ -z "$profile" ]]; then
+  case $transcript in
+    */projects/*) profile=${transcript%%/projects/*} ;;
+    *) profile=$HOME/.claude ;;
+  esac
+fi
 acct="" acct_fg="" acct_bg=""
 accounts_file="${MULTI_AGENT_ACCOUNTS_FILE:-$(dirname -- "${BASH_SOURCE[0]}")/accounts.example.json}"
 if [ -f "$accounts_file" ]; then
@@ -75,7 +78,7 @@ fi
 
 # --- width: Claude Code sets COLUMNS and needs four columns of spacing -------
 cols=${COLUMNS:-0}
-case $cols in ''|*[!0-9]*) cols=0 ;; esac
+if [[ $cols =~ ^[0-9]{1,6}$ ]]; then cols=$((10#$cols)); else cols=0; fi
 [ "$cols" -gt 0 ] || cols=80
 max=$((cols - 4)); [ "$max" -ge 10 ] || max=10
 

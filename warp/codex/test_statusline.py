@@ -35,10 +35,10 @@ def exchange(home, *states):
 
 class FooterTest(unittest.TestCase):
     def test_accounts(self):
-        for suffix, color in (("personal", "#E5E7EB"), ("work", "#86DFD0")):
+        for suffix, color in (("personal", "white"), ("work", "cyan")):
             tree, = exchange(Path.home() / (".codex-" + suffix), {})
-            self.assertIn(suffix.upper(), str(tree))
-            self.assertIn(color, str(tree))
+            badge = tree["children"][0]["children"][0]
+            self.assertEqual(badge, hud.text(color, f"[{suffix.upper()}]", weight="bold"))
 
     def test_threads(self):
         with tempfile.TemporaryDirectory() as cwd:
@@ -58,7 +58,7 @@ class FooterTest(unittest.TestCase):
             for row in tree["children"]:
                 self.assertEqual(row["props"]["wrap"], "wrap")
                 self.assertEqual(row["props"]["rowGap"], 0)
-            for item in ("GPT", "High", "demo", Path(cwd).name, "80%", "#F07A9C",
+            for item in ("GPT", "High", "demo", Path(cwd).name, "80%", "red",
                          "8,000/10,000", "5H", "0%", "↻", "7D", "110%"):
                 self.assertIn(item, str(tree))
 
@@ -66,6 +66,20 @@ class FooterTest(unittest.TestCase):
         self.assertEqual(list(hud.limits([{"primary_limit": {"window_minutes": None,
                                                              "used_percent": 12}}])), [])
         fields = str(list(hud.context_fields({"used_percentage": 50})))
-        self.assertIn("#F5D06A", fields)
+        self.assertIn("yellow", fields)
         self.assertNotIn("used", fields)
         self.assertEqual(list(hud.context_fields({})), [])
+
+    def test_meter_has_a_visible_empty_track_and_compact_native_fields(self):
+        state = {"thread": {"model": {"display_name": "GPT"},
+                            "usage": {"context": {"used_percentage": 0}}}}
+        tree, = exchange("/unconfigured", state)
+        meter = json.dumps(tree, ensure_ascii=False)
+        self.assertIn("┄" * 8, meter)
+        self.assertNotIn("█", meter)
+        self.assertNotIn("spacer", meter)
+        self.assertIn("0%", meter)
+
+    def test_reset_uses_the_remaining_duration(self):
+        self.assertEqual(hud.reset_time(3699, 0), " ↻ 1h02m")
+        self.assertEqual(hud.reset_time(39, 39), "")

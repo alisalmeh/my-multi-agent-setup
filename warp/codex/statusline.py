@@ -1,10 +1,10 @@
 """A Codex statusline provider using newline-delimited MCP over stdio."""
 
 import json
+import math
 import os
-import re
 import subprocess
-from datetime import datetime
+import time
 from pathlib import Path
 import sys
 
@@ -23,9 +23,7 @@ TOOL = {
 
 HERE = Path(__file__).resolve().parent
 SUPPORT = json.loads((HERE / "ui-extensions-versioning.json").read_text(encoding="utf-8"))
-INDIGO = "#1A1B2A"
-MAUVE = "#CBA0F7"
-LABEL = "#B4B7CB"
+LABEL = "status-metadata"
 
 
 def node(kind, *children, **props):
@@ -54,14 +52,10 @@ def account_badge():
                 profile = str(Path.home()) + profile[5:]
             if Path(profile).expanduser().resolve() != home:
                 continue
-            accent = entry.get("accent", "#E5E7EB")
-            bg = entry.get("badgeBackground", "#343544")
-            if not all(re.fullmatch("#[0-9a-fA-F]{6}", c) for c in (accent, bg)):
-                continue
             label = compact(entry.get("badge") or entry.get("label") or entry.get("title") or "", 12)
             if label:
-                body = node("row", text(accent, label, weight="bold"), gap=0, background=bg)
-                return node("row", text(bg, ""), body, text(bg, ""), gap=0)
+                color = "cyan" if entry.get("id") == "codex-work" else "white"
+                return text(color, f"[{label}]", weight="bold")
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError):
         return None
 
@@ -79,26 +73,50 @@ def branch(cwd):
 
 
 def level(percent):
-    return "#F07A9C" if percent >= 80 else "#F5D06A" if percent >= 50 else "#94E08F"
+    return "red" if percent >= 80 else "yellow" if percent >= 50 else "green"
+
+
+def number(value):
+    if type(value) is int or (type(value) is float and math.isfinite(value)):
+        return value if value >= 0 else None
 
 
 def context_fields(ctx):
-    used, size = ctx.get("used_tokens"), ctx.get("context_window_size")
-    pct = ctx.get("used_percentage")
+    used = number(ctx.get("used_tokens"))
+    size = number(ctx.get("context_window_size"))
+    pct = number(ctx.get("used_percentage"))
     if pct is None and used is not None and size:
         pct = 100 * used / size
     if pct is not None:
-        fill = max(0, min(10, int(pct / 10 + 0.5)))
-        yield text(LABEL, "Ctx ", text(level(pct), "█" * fill),
-                   text("#3A3B4E", "█" * (10 - fill)), text(level(pct), f" {pct:g}%"))
+        fill = round(min(100, pct) * 8 / 100)
+        meter = []
+        if fill:
+            meter.append(text(level(pct), "━" * fill))
+        if fill < 8:
+            meter.append(text(LABEL, "┄" * (8 - fill)))
+        yield text(LABEL, "CTX ", *meter, text(level(pct), f" {pct:g}%"))
     if used is not None:
-        yield text("#CDD0E0", f"{used:,}/{size:,}" if size else f"{used:,} used")
+        yield text("white", f"{used:,}/{size:,}" if size else f"{used:,} used")
     elif size:
         yield text(LABEL, f"{size:,} window")
 
 
-def limits(snapshots):
+def reset_time(timestamp, now):
+    seconds = (timestamp - now) if timestamp is not None else 0
+    if seconds <= 0:
+        return ""
+    minutes = math.ceil(seconds / 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours >= 24:
+        return f" ↻ {hours // 24}d{hours % 24}h"
+    if hours:
+        return f" ↻ {hours}h{minutes:02}m"
+    return f" ↻ {minutes}m"
+
+
+def limits(snapshots, now=None):
     # Avoid combining windows from different model-specific quotas.
+    snapshots = [item for item in snapshots if isinstance(item, dict)]
     quota = next((s for s in snapshots if s.get("limit_id") == "codex"), None)
     if quota is None and len(snapshots) == 1:
         quota = snapshots[0]
@@ -106,20 +124,24 @@ def limits(snapshots):
         return
     windows = {w["window_minutes"]: w for w in
                (quota.get("primary_limit"), quota.get("secondary_limit"))
-               if w and w.get("window_minutes")}
+               if isinstance(w, dict) and w.get("window_minutes")}
+    now = time.time() if now is None else now
     for minutes, label in ((300, "5H"), (10080, "7D")):
         window = windows.get(minutes, {})
-        pct = window.get("used_percent")
+        pct = number(window.get("used_percent"))
         if pct is None:
             continue
-        reset = ""
-        if window.get("resets_at") is not None:
-            try:
-                when = datetime.fromtimestamp(window["resets_at"])
-                reset = when.strftime(" ↻ %H:%M" if minutes == 300 else " ↻ %a %H:%M")
-            except (OverflowError, OSError, ValueError):
-                pass
+        reset = reset_time(number(window.get("resets_at")), now)
         yield text(LABEL, label + " ", text(level(pct), f"{pct:g}%"), reset)
+
+
+def row(fields):
+    parts = []
+    for field in fields:
+        if parts:
+            parts.append(text(LABEL, "·"))
+        parts.append(field)
+    return node("row", *parts, gap=1, rowGap=0, wrap="wrap") if parts else None
 
 
 def render(state):
@@ -129,26 +151,21 @@ def render(state):
         return None
     thread = state.get("thread") or {}
     model = thread.get("model") or {}
-    left, right = [], []
+    identity = []
     if name := model.get("display_name") or model.get("id"):
-        left.append(text(MAUVE, "◆ " + compact(name), weight="bold", maxLines=1))
+        identity.append(text("magenta", "◆ " + compact(name), weight="bold", maxLines=1))
     if effort := model.get("reasoning_level"):
-        left.append(text("#F0D7D0", "| " + compact(effort).capitalize()))
+        identity.append(text("yellow", compact(effort).capitalize()))
     if badge := account_badge():
-        left.append(badge)
+        identity.append(badge)
     if cwd := (thread.get("workspace") or {}).get("cwd"):
-        right.append(text("#7AA7F7", " " + compact(Path(cwd).name or "/"), maxLines=1))
+        identity.append(text("blue", " " + compact(Path(cwd).name or "/", 20), maxLines=1))
         if ref := branch(cwd):
-            right.append(text(MAUVE, " " + compact(ref), maxLines=1))
+            identity.append(text("magenta", " " + compact(ref, 20), maxLines=1))
 
     ctx = (thread.get("usage") or {}).get("context") or {}
     quotas = (state.get("account") or {}).get("rate_limits") or []
-    rows = []
-    for start, end in ((left, right), (list(context_fields(ctx)), list(limits(quotas)))):
-        if start or end:
-            spacer = [{"type": "spacer"}] if start and end else []
-            rows.append(node("row", *start, *spacer, *end, gap=1, rowGap=0,
-                             wrap="wrap", background=INDIGO))
+    rows = [line for line in (row(identity), row([*context_fields(ctx), *limits(quotas)])) if line]
     return node("col", *rows, gap=0) if rows else None
 
 
