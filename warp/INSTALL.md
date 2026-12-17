@@ -75,9 +75,8 @@ xdg-open 'warp://tab_config/multi_agent_claude_work'
 ## Warp differences
 
 - **Tabs and panes.** Composer opens a native Warp tab per session. Use
-  **Ctrl+Shift+D** or **Ctrl+Shift+E** to split right or down. The workspace
-  sidebar, pane borders and account toolbar in the macOS screenshots belong
-  to cmux. [Warp split panes](https://docs.warp.dev/terminal/windows/split-panes/)
+  **Ctrl+Shift+D** or **Ctrl+Shift+E** to split right or down. Warp supplies
+  the tabs, sidebar and pane styling. [Warp split panes](https://docs.warp.dev/terminal/windows/split-panes/)
 - **Tab colours.** Warp takes tab colours from the active theme's named
   slots. Claude Work uses Indigo's gold slot for its tab and orange for its
   Composer icon and HUD badge. [Warp Tab Config fields](https://docs.warp.dev/terminal/windows/tab-configs/#top-level-fields)
