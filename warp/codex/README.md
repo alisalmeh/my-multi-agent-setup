@@ -14,6 +14,6 @@ Start a fresh conversation with the same home, for example `CODEX_HOME="$HOME/.c
 
 The explicit server environment keeps the badge tied to the configured home. The provider matches resolved paths in [accounts.example.json](../accounts.example.json). For custom homes or colors, add `--env "MULTI_AGENT_ACCOUNTS_FILE=/absolute/path/to/accounts.json"` before `-- python3`. Unmatched homes have no badge. Keep the version manifest beside the script.
 
-The first row shows model, effort, the account label and workspace. The second keeps context and allowance **consumed** together. Colours change at 50% and 80%, and reset timers show the time remaining. When the snapshot contains multiple pools, the HUD uses the Codex pool. Codex handles wrapping and supplies the terminal colours. The meter and account label remain distinct with `NO_COLOR` enabled. [Codex status line reference](https://github.com/openai/codex/blob/main/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)
+The footer groups account and model, project and branch, then context and quota. Context shows the percentage used. The 5-hour and 7-day allowances show the percentage left and time to reset. Colours change at 50% and 80% used. When the snapshot contains multiple pools, the HUD uses the Codex pool. Codex handles wrapping and supplies the terminal colours. [Codex status line reference](https://github.com/openai/codex/blob/main/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)
 
 Run the stdio tests with `cd warp/codex && python3 -B -m unittest -v`.

@@ -46,9 +46,15 @@ in their existing folders.
   status line provider** → **Multi-Agent Indigo** to activate it.
 
 Open a project from Composer for account switching with shared notes.
-Existing custom layouts, such as **Multi-Agent Development**, can still call
-the account commands directly for a side-by-side session. Account commands
-pass arguments straight to the provider CLI, including sign-in and resume.
+For a reusable four-account tab, run
+`session-composer layout --project /path/to/project`. This opens the layout
+and saves it in Warp’s **+** menu. Add `--name "Project Name"` to set its display
+name. It requires all four installed profiles.
+
+The individual account commands pass arguments through to the provider.
+To start a session with the shared checkpoint in an existing pane, use
+`session-composer start codex-personal --here --project /path/to/project`.
+Pass `--no-color` for a monochrome session.
 
 ## Warp differences
 
