@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -74,6 +75,7 @@ class LaunchTest(unittest.TestCase):
             expected_color = f'color = "{color}"'
             self.assertIn(expected_color, content.splitlines())
             self.assertIn("café", content)
+            self.assertEqual(tomllib.loads(content)["panes"][0]["directory"], str(self.project))
             self.assertNotIn("line two", content)
             self.assertNotIn("[params.", content)
             subprocess.run(["bash", "-c", self.command(config)], check=True, timeout=5)

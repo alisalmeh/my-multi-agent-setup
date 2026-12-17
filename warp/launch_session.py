@@ -2,6 +2,7 @@
 
 import argparse
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -172,9 +173,14 @@ def _run(request):
     if cwd.resolve(strict=True) != cwd:
         raise LaunchError("Selected project directory changed")
     os.chdir(cwd)
-    os.execve(request["argv"][0], request["argv"], account_environment(
+    env = account_environment(
         request["variable"], request["home"], request["accounts_file"]
-    ))
+    )
+    if request.get("color") is True:
+        env.pop("NO_COLOR", None)
+    elif request.get("color") is False:
+        env["NO_COLOR"] = "1"
+    os.execve(request["argv"][0], request["argv"], env)
 
 
 def account_environment(variable, home, accounts_file):
@@ -243,13 +249,77 @@ def _toml_string(value):
     return json.dumps(value, ensure_ascii=False).replace("\x7f", r"\u007f")
 
 
+def _literal_warp_value(value):
+    return "{{" not in value and all(unicodedata.category(char) not in {"Cc", "Cs"} for char in value)
+
+
+def open_layout(project, name=None):
+    """Save and open one Warp layout backed by the installed account launchers."""
+    from warp.files import project_directory, xdg_root
+
+    cwd = project_directory(project)
+    folder_name = cwd.name or "Project"
+    name = (name if name is not None else folder_name[0].upper() + folder_name[1:]).strip()
+    bin_dir = HERE.parents[1] / "bin"
+    accounts = tuple(TAB_COLORS)
+    commands = {account: shlex.join(("env", "-u", "NO_COLOR", str(bin_dir / account)))
+                for account in accounts}
+    if not name or not all(map(_literal_warp_value, (name, str(cwd), *commands.values()))):
+        raise LaunchError("Use a project path and name without control characters or '{{'")
+    if missing := [key for key in accounts
+                   if not (bin_dir / key).is_file() or not os.access(bin_dir / key, os.X_OK)]:
+        raise LaunchError("Install these account launchers first: " + ", ".join(missing))
+
+    lines = [f"name = {_toml_string(name + ' — Four Accounts')}",
+             f"title = {_toml_string(name + ' · Four Accounts')}", 'color = "magenta"']
+    for pane, direction, children in (("layout", "vertical", ("claude", "codex")),
+                                      ("claude", "horizontal", accounts[:2]),
+                                      ("codex", "horizontal", accounts[2:])):
+        lines += ["", "[[panes]]", f'id = "{pane}"', f'split = "{direction}"',
+                  f"children = {json.dumps(children)}"]
+    for account, command in commands.items():
+        lines += ["", "[[panes]]", f'id = "{account}"', 'type = "terminal"', 'shell = "bash"',
+                  f"directory = {_toml_string(str(cwd))}", f"commands = [{_toml_string(command)}]"]
+        if account == "codex-personal":
+            lines.append("is_focused = true")
+
+    tabs = xdg_root("XDG_DATA_HOME", ".local/share") / "warp-terminal/tab_configs"
+    tabs.mkdir(parents=True, exist_ok=True)
+    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:48] or "project"
+    digest = hashlib.sha256(os.fsencode(cwd) + b"\0" + name.encode()).hexdigest()[:12]
+    legacy = tabs / f"{slug}_four_accounts.toml"
+    content = "\n".join(lines) + "\n"
+    if (not legacy.is_symlink() and legacy.is_file()
+            and legacy.read_text() == content.replace('id = "layout"', f'id = "{slug}"', 1)):
+        config = legacy
+    else:
+        config = tabs / f"{slug}_{digest}_four_accounts.toml"
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=tabs,
+                                         prefix=".layout_", delete=False) as handle:
+            staged = Path(handle.name)
+            handle.write(content)
+        try:
+            try:
+                os.link(staged, config)
+            except FileExistsError:
+                if config.is_symlink() or not config.is_file() or config.read_text() != content:
+                    raise LaunchError(f"A different layout already uses {config.name}. Choose another name.")
+        finally:
+            staged.unlink(missing_ok=True)
+    subprocess.run(["xdg-open", f"warp://tab_config/{config.stem}"],
+                   check=True, timeout=DISPATCH_TIMEOUT)
+    return config
+
+
 def launch(project, account_id, *, model=None, effort=None, prompt="",
-           accounts_file=None, preview=False, expected_account=None, handoff=False):
+           accounts_file=None, preview=False, expected_account=None, handoff=False, color=None):
     """Request a named Warp tab. Return its URI and paths for pending cleanup."""
     from warp.files import xdg_root
 
     request, title = _request(project, account_id, model, effort, prompt,
                               accounts_file, expected_account, handoff)
+    if color is not None:
+        request["color"] = color
     title = "".join(c if unicodedata.category(c) not in {"Cc", "Cf", "Cs"} else " "
                     for c in title)
     title = title.replace("{{", "｛｛").replace("}}", "｝｝")
@@ -277,15 +347,18 @@ def launch(project, account_id, *, model=None, effort=None, prompt="",
                               "--run-request", str(payload), str(config)])
         if any(c in command for c in "\r\n") or "{{" in command:
             raise LaunchError("Warp startup command paths cannot contain line breaks or '{{'")
-        color = TAB_COLORS.get(account_id)
+        tab_color = TAB_COLORS.get(account_id)
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=tabs,
                                          prefix=".session_composer_", delete=False) as handle:
             pending = Path(handle.name)
             handle.write(f"name = {_toml_string(title)}\ntitle = {_toml_string(title)}\n")
-            if color:
-                handle.write(f'color = "{color}"\n')
-            handle.write('[[panes]]\nid = "main"\ntype = "terminal"\nshell = "bash"\n'
-                         f'commands = [{_toml_string(command)}]\nis_focused = true\n')
+            if tab_color:
+                handle.write(f'color = "{tab_color}"\n')
+            handle.write('[[panes]]\nid = "main"\ntype = "terminal"\nshell = "bash"\n')
+            cwd = request["cwd"]
+            if _literal_warp_value(cwd):
+                handle.write(f"directory = {_toml_string(cwd)}\n")
+            handle.write(f'commands = [{_toml_string(command)}]\nis_focused = true\n')
         os.link(pending, config)
         published = True
         pending.unlink()
@@ -317,6 +390,17 @@ def main():
     if not __package__:
         # The public direct-script entry point needs the checkout import root.
         sys.path.insert(0, str(HERE.parent))
+    if sys.argv[1:2] == ["--layout"]:
+        parser = argparse.ArgumentParser(prog="session-composer layout",
+                                         description="Save and open a four-account Warp layout.")
+        parser.add_argument("--project", default=".")
+        parser.add_argument("--name", help="display name (defaults to the folder name)")
+        args = parser.parse_args(sys.argv[2:])
+        try:
+            print(f"Saved Warp layout: {open_layout(args.project, args.name)}")
+        except (LaunchError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            parser.exit(1, f"Session Composer: {exc}\n")
+        return 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("account", help="exact account ID from the account metadata")
     parser.add_argument("--project", default=".")
@@ -324,6 +408,8 @@ def main():
     parser.add_argument("--effort")
     parser.add_argument("--prompt-stdin", action="store_true", help="read the initial prompt from stdin")
     parser.add_argument("--handoff", action="store_true", help="continue from shared project notes")
+    parser.add_argument("--color", action=argparse.BooleanOptionalAction,
+                        help="enable or disable terminal colors for this session")
     parser.add_argument("--accounts-file")
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("--preview", action="store_true", help="target Warp Preview")
@@ -334,12 +420,14 @@ def main():
         if args.here:
             request, _ = _request(args.project, args.account, args.model, args.effort,
                                   prompt, args.accounts_file, handoff=args.handoff)
+            if args.color is not None:
+                request["color"] = args.color
             _run(request)
         else:
             uri, config, payload = launch(args.project, args.account, model=args.model,
                                           effort=args.effort, prompt=prompt,
                                           accounts_file=args.accounts_file, preview=args.preview,
-                                          handoff=args.handoff)
+                                          handoff=args.handoff, color=args.color)
             print(f"Requested {uri}\nPending files until Warp starts the command:\n{config}\n{payload}")
     except (LaunchError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         print(f"Session Composer: {exc}", file=sys.stderr)

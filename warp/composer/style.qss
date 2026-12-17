@@ -4,7 +4,17 @@ QWidget {
     font-size: 13px;
 }
 QLabel, QFrame#projectRow QWidget { background: transparent; }
-QLabel#welcome { font-family: serif; font-size: 32px; font-weight: 600; }
+QFrame#projectsPanel { background: #212126; border: 1px solid #34343D; border-radius: 12px; }
+QLabel#sectionTitle { font-size: 13px; font-weight: 600; }
+QPushButton#activeProject {
+    text-align: left; font-size: 23px; font-weight: 650; padding: 2px 6px; border-radius: 8px;
+}
+QPushButton#activeProject:hover { background: #2C2D33; }
+QPushButton#accountTile {
+    text-align: left; padding: 8px 10px; min-height: 26px; border-radius: 9px;
+    background: #24242B; border: 1px solid #35353E; font-weight: 550;
+}
+QPushButton#accountTile:hover, QPushButton#accountTile:checked { background: #30303A; }
 QFrame#composerCard { background: #25252A; border: 1px solid #383940; border-radius: 16px; }
 QPlainTextEdit#prompt { background: transparent; border: 0; font-size: 15px; selection-background-color: #3A3B45; }
 QLabel#muted, QLabel#hints, QLabel#projectPath, QLabel#empty { color: #A1A1AA; font-size: 11px; }
@@ -20,7 +30,7 @@ QPushButton#chip { min-height: 20px; }
 QPushButton#quiet, QPushButton#star { min-height: 18px; font-size: 12px; }
 QPushButton#chip:hover, QPushButton#quiet:hover, QPushButton#star:hover { background: #303139; color: #ECECF0; }
 QPushButton#star { color: #E5C890; }
-QPushButton#send { border-radius: 10px; color: #1A1A1E; font-size: 19px; font-weight: 600; }
+QPushButton#send { border-radius: 8px; color: #1A1A1E; padding: 0 10px; font-weight: 600; }
 QPushButton#send:disabled { background: #2C2D33; color: #73737D; }
 QPushButton:focus, QLineEdit:focus { border: 1px solid #82738F; }
 QFrame#projectRow { border: none; border-radius: 8px; }

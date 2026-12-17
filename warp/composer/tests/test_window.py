@@ -1,14 +1,15 @@
 import os
 from pathlib import Path
+import shlex
 import tempfile
 import unittest
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QFrame, QLabel
 except ImportError:
     QApplication = None
 
@@ -63,12 +64,18 @@ class WindowTest(unittest.TestCase):
         self.assertTrue(self.window.send.isEnabled())
         self.assertEqual(self.prefs.projects(), [self.project])
 
-    def test_card_width_at_default_and_minimum_sizes(self):
-        self.assertEqual(self.window.card.width(), 680)
+    def test_project_sidebar_and_visible_accounts_fit_the_minimum_size(self):
+        projects = self.window.findChild(QFrame, "projectsPanel")
+        self.assertLess(projects.geometry().right(), self.window.card.mapTo(self.window, QPoint()).x())
+        self.window.account_buttons["codex-personal"].click()
+        self.assertEqual(self.window.account_id, "codex-personal")
+        self.assertTrue(self.window.account_buttons["codex-personal"].isChecked())
+        self.assertFalse(self.window.account_buttons["claude-personal"].isChecked())
         self.window.resize(600, 560)
         self.app.processEvents()
-        self.assertLess(self.window.card.width(), 560)
-        self.assertLess(self.window.send.geometry().right(), self.window.card.width())
+        self.assertEqual(self.window.width(), 600)
+        self.assertLess(self.window.send.mapTo(self.window.card, QPoint()).x()
+                        + self.window.send.width(), self.window.card.width())
 
     def test_account_numbers_stay_the_same_in_a_subset(self):
         from PySide6.QtGui import QShortcut
@@ -87,6 +94,22 @@ class WindowTest(unittest.TestCase):
         window._toggle_picker("account")
         QTest.keyClick(window.open_picker.rows[0], Qt.Key.Key_4)
         self.assertEqual(window.account_id, "codex-work")
+
+    def test_open_account_indicators_and_split_command(self):
+        self.assertFalse(self.window.split_button.isVisible())
+        self.assertTrue(self.window.findChild(QLabel, "empty").wordWrap())
+        self.window._select_project(self.project, recent=True)
+        with patch("warp.composer.window.sessions.open_accounts",
+                   return_value={self.project: {"claude-work"}}):
+            self.window._refresh_sessions()
+        self.assertIn("Open in Warp", self.window.account_buttons["claude-work"].text())
+        self.assertNotIn("Open in Warp", self.window.account_buttons["codex-personal"].text())
+        self.assertTrue(self.window.split_button.isVisible())
+        self.window.account_buttons["codex-personal"].click()
+        self.window.split_button.click()
+        command = shlex.split(self.app.clipboard().text())
+        self.assertEqual(command, ["session-composer", "start", "codex-personal",
+                                   "--here", "--project", str(self.project)])
 
     def test_project_search_survives_favorite_and_supports_keyboard_selection(self):
         self.window._select_project(self.project, recent=True)
@@ -137,6 +160,7 @@ class WindowTest(unittest.TestCase):
         args, kwargs = launch.call_args
         self.assertEqual(args, (self.project, "claude-personal"))
         self.assertTrue(kwargs["handoff"])
+        self.assertTrue(kwargs["color"])
         self.assertEqual((kwargs["model"], kwargs["effort"], kwargs["prompt"]),
                          ("sonnet", "high", "café 'quote'\nsecond line"))
         self.assertFalse(self.window.isVisible())

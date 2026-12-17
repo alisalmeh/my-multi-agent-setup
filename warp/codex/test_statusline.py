@@ -35,10 +35,11 @@ def exchange(home, *states):
 
 class FooterTest(unittest.TestCase):
     def test_accounts(self):
-        for suffix, color in (("personal", "white"), ("work", "cyan")):
+        for suffix, color, icon in (("personal", "info", "circle"), ("work", "success", "check")):
             tree, = exchange(Path.home() / (".codex-" + suffix), {})
             badge = tree["children"][0]["children"][0]
-            self.assertEqual(badge, hud.text(color, f"[{suffix.upper()}]", weight="bold"))
+            self.assertEqual(badge, hud.node("badge", hud.node("icon", name=icon),
+                                             suffix.upper(), color=color))
 
     def test_threads(self):
         with tempfile.TemporaryDirectory() as cwd:
@@ -54,31 +55,32 @@ class FooterTest(unittest.TestCase):
             }
             tree, empty = exchange(cwd, state, {"thread": {"id": "b"}})
             self.assertIsNone(empty)
-            self.assertEqual(len(tree["children"]), 2)
+            self.assertEqual(len(tree["children"]), 3)
             for row in tree["children"]:
                 self.assertEqual(row["props"]["wrap"], "wrap")
                 self.assertEqual(row["props"]["rowGap"], 0)
-            for item in ("GPT", "High", "demo", Path(cwd).name, "80%", "red",
-                         "8,000/10,000", "5H", "0%", "↻", "7D", "110%"):
+            for item in ("GPT", "High", "demo", Path(cwd).name, "80% used", "red",
+                         "5h", "100% left", "↻", "7d", "0% left"):
                 self.assertIn(item, str(tree))
 
     def test_partial(self):
         self.assertEqual(list(hud.limits([{"primary_limit": {"window_minutes": None,
                                                              "used_percent": 12}}])), [])
-        fields = str(list(hud.context_fields({"used_percentage": 50})))
+        fields = str(hud.context_meter({"used_percentage": 50}))
         self.assertIn("yellow", fields)
-        self.assertNotIn("used", fields)
-        self.assertEqual(list(hud.context_fields({})), [])
+        self.assertIn("50% used", fields)
+        self.assertIsNone(hud.context_meter({}))
 
     def test_meter_has_a_visible_empty_track_and_compact_native_fields(self):
         state = {"thread": {"model": {"display_name": "GPT"},
                             "usage": {"context": {"used_percentage": 0}}}}
         tree, = exchange("/unconfigured", state)
         meter = json.dumps(tree, ensure_ascii=False)
-        self.assertIn("┄" * 8, meter)
-        self.assertNotIn("█", meter)
+        self.assertIn("▱" * 8, meter)
+        self.assertNotIn("▰", meter)
         self.assertNotIn("spacer", meter)
         self.assertIn("0%", meter)
+        self.assertIn("▰", str(hud.context_meter({"used_percentage": 1})))
 
     def test_reset_uses_the_remaining_duration(self):
         self.assertEqual(hud.reset_time(3699, 0), " ↻ 1h02m")

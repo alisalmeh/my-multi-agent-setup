@@ -147,6 +147,25 @@ def desktop_exec(path):
     return f'"{value}"'
 
 
+def composer_launcher(python, app, metadata, directories):
+    search_path = shlex.quote(":".join(directories))
+    composer = shlex.join((str(python), "-B", "-m", "warp.composer",
+                           "--accounts-file", str(metadata)))
+    start = shlex.join((str(python), "-IB", str(app / "launch_session.py"),
+                        "--accounts-file", str(metadata), "--handoff", "--color"))
+    layout = shlex.join((str(python), "-IB", str(app / "launch_session.py"), "--layout"))
+    return (
+        f'#!/usr/bin/env bash\nset -e\nexport PATH={search_path}:"$PATH"\n'
+        'unset PYTHONHOME PYTHONPATH\n'
+        'if [[ ${1:-} == start ]]; then\n'
+        f'    shift\n    exec {start} "$@"\n'
+        'elif [[ ${1:-} == layout ]]; then\n'
+        f'    shift\n    exec {layout} "$@"\n'
+        'fi\n'
+        f'cd -- {shlex.quote(str(app.parent))}\nexec {composer} "$@"\n'
+    ).encode()
+
+
 def install(args):
     if sys.platform != "linux":
         raise RuntimeError("The Warp installer requires Linux")
@@ -204,10 +223,7 @@ def install_files(accounts, binaries, tools, root):
     search_path = shlex.quote(":".join(directories))
     header = f'#!/usr/bin/env bash\nset -e\nexport PATH={search_path}:"$PATH"\n'
     composer = root / "bin/session-composer"
-    composer_command = shlex.join((str(python), "-B", "-m", "warp.composer",
-                                  "--accounts-file", str(metadata)))
-    contents = (header + f'unset PYTHONHOME PYTHONPATH\ncd -- {shlex.quote(str(app.parent))}\n'
-                f'exec {composer_command} "$@"\n').encode()
+    contents = composer_launcher(python, app, metadata, directories)
     files.write(composer, contents, 0o755, required=True)
     files.write(local_bin / composer.name, contents, 0o755)
 

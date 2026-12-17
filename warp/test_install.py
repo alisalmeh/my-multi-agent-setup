@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -67,6 +68,33 @@ class InstallerTest(unittest.TestCase):
             self.run_install("claude-personal")
         self.assertFalse(self.data.exists())
 
+    def test_one_command_saves_and_reopens_a_project_layout(self):
+        dispatcher = self.home / "tools/xdg-open"
+        dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$1"\n')
+        dispatcher.chmod(0o700)
+        self.run_install()
+        start = self.home / ".local/bin/session-composer"
+        project = self.home / "Another project"
+        project.mkdir()
+        command = [start, "layout", "--name", "Another Project"]
+        first = subprocess.check_output(command, cwd=project, text=True)
+        second = subprocess.check_output(command, cwd=project, text=True)
+        self.assertEqual(first, second)
+        config, = (self.data / "warp-terminal/tab_configs").glob("*.toml")
+        self.assertIn(f"warp://tab_config/{config.stem}", first)
+        layout = tomllib.loads(config.read_text())
+        self.assertEqual(layout["name"], "Another Project — Four Accounts")
+        self.assertEqual(layout["panes"][0]["children"], ["claude", "codex"])
+        leaves = layout["panes"][3:]
+        self.assertEqual([pane["id"] for pane in leaves],
+                         ["claude-personal", "claude-work", "codex-personal", "codex-work"])
+        self.assertTrue(all(pane["directory"] == str(project) for pane in leaves))
+        for pane in leaves:
+            argv = shlex.split(pane["commands"][0])
+            self.assertEqual(argv[:3], ["env", "-u", "NO_COLOR"])
+            self.assertEqual(Path(argv[3]), self.data / "session-composer/bin" / pane["id"])
+        self.assertFalse((project / ".session-composer").exists())
+
     def test_selected_accounts_receive_huds_and_launchers_on_repeatable_install(self):
         claude = self.home / "Claude home"
         codex = self.home / "Codex home"
@@ -110,6 +138,15 @@ class InstallerTest(unittest.TestCase):
             [sys.executable, "-B", "-m", "warp.launch_session", "--help"], cwd=root / "app", text=True
         )
         self.assertIn("--handoff", launcher_help)
+        project = self.home / "Project with spaces"
+        project.mkdir()
+        start = self.home / ".local/bin/session-composer"
+        result = subprocess.check_output([start, "start", "codex-work", "--here"],
+                                         cwd=project, text=True)
+        argv, env = json.loads(result)
+        self.assertIn(".session-composer/handoff.md", argv[-1])
+        self.assertEqual(env, [None, str(codex), None, None])
+        self.assertTrue((project / ".session-composer/handoff.md").is_file())
         argument = "café ' & $(false)"
         result = subprocess.check_output([wrapper, "--resume", argument], cwd=self.home, text=True)
         self.assertEqual(json.loads(result), [["--resume", argument], [None, str(codex), None, None]])

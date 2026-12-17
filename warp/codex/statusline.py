@@ -34,6 +34,10 @@ def text(color, *parts, **props):
     return node("text", *parts, color=color, **props)
 
 
+def icon(name):
+    return node("icon", name=name)
+
+
 def compact(value, size=24):
     name = " ".join("".join(c for c in value if c.isprintable()).split())
     return name if len(name) <= size else name[:size - 1] + "…"
@@ -54,8 +58,9 @@ def account_badge():
                 continue
             label = compact(entry.get("badge") or entry.get("label") or entry.get("title") or "", 12)
             if label:
-                color = "cyan" if entry.get("id") == "codex-work" else "white"
-                return text(color, f"[{label}]", weight="bold")
+                work = entry.get("id") == "codex-work"
+                glyph = icon("check" if work else "circle")
+                return node("badge", glyph, label, color="success" if work else "info")
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError):
         return None
 
@@ -81,24 +86,24 @@ def number(value):
         return value if value >= 0 else None
 
 
-def context_fields(ctx):
+def context_meter(ctx):
     used = number(ctx.get("used_tokens"))
     size = number(ctx.get("context_window_size"))
     pct = number(ctx.get("used_percentage"))
     if pct is None and used is not None and size:
         pct = 100 * used / size
     if pct is not None:
-        fill = round(min(100, pct) * 8 / 100)
+        fill = math.ceil(min(100, pct) * 8 / 100)
         meter = []
         if fill:
-            meter.append(text(level(pct), "━" * fill))
+            meter.append(text(level(pct), "▰" * fill))
         if fill < 8:
-            meter.append(text(LABEL, "┄" * (8 - fill)))
-        yield text(LABEL, "CTX ", *meter, text(level(pct), f" {pct:g}%"))
+            meter.append(text(LABEL, "▱" * (8 - fill)))
+        return text(LABEL, "Context ", *meter, text(level(pct), f" {pct:g}% used"))
     if used is not None:
-        yield text("white", f"{used:,}/{size:,}" if size else f"{used:,} used")
-    elif size:
-        yield text(LABEL, f"{size:,} window")
+        return text(LABEL, f"Context {used:,} tokens used")
+    if size:
+        return text(LABEL, f"Context {size:,} tokens")
 
 
 def reset_time(timestamp, now):
@@ -126,22 +131,19 @@ def limits(snapshots, now=None):
                (quota.get("primary_limit"), quota.get("secondary_limit"))
                if isinstance(w, dict) and w.get("window_minutes")}
     now = time.time() if now is None else now
-    for minutes, label in ((300, "5H"), (10080, "7D")):
+    for minutes, label in ((300, "5h"), (10080, "7d")):
         window = windows.get(minutes, {})
         pct = number(window.get("used_percent"))
         if pct is None:
             continue
         reset = reset_time(number(window.get("resets_at")), now)
-        yield text(LABEL, label + " ", text(level(pct), f"{pct:g}%"), reset)
+        left = max(0, 100 - pct)
+        yield text(LABEL, label + " ", text(level(pct), f"{left:g}% left"), reset)
 
 
 def row(fields):
-    parts = []
-    for field in fields:
-        if parts:
-            parts.append(text(LABEL, "·"))
-        parts.append(field)
-    return node("row", *parts, gap=1, rowGap=0, wrap="wrap") if parts else None
+    fields = [field for field in fields if field is not None]
+    return node("row", *fields, gap=2, rowGap=0, wrap="wrap") if fields else None
 
 
 def render(state):
@@ -151,21 +153,22 @@ def render(state):
         return None
     thread = state.get("thread") or {}
     model = thread.get("model") or {}
-    identity = []
+    badge = account_badge()
+    identity = [badge] if badge else []
     if name := model.get("display_name") or model.get("id"):
-        identity.append(text("magenta", "◆ " + compact(name), weight="bold", maxLines=1))
+        identity.append(text("white", compact(name), weight="bold", maxLines=1))
     if effort := model.get("reasoning_level"):
-        identity.append(text("yellow", compact(effort).capitalize()))
-    if badge := account_badge():
-        identity.append(badge)
+        identity.append(text(LABEL, compact(effort).capitalize()))
+    workspace = []
     if cwd := (thread.get("workspace") or {}).get("cwd"):
-        identity.append(text("blue", " " + compact(Path(cwd).name or "/", 20), maxLines=1))
+        workspace.append(text("blue", icon("code"), " " + compact(Path(cwd).name or "/")))
         if ref := branch(cwd):
-            identity.append(text("magenta", " " + compact(ref, 20), maxLines=1))
+            workspace.append(text("status-branch", icon("branch"), " " + compact(ref, 48)))
 
     ctx = (thread.get("usage") or {}).get("context") or {}
     quotas = (state.get("account") or {}).get("rate_limits") or []
-    rows = [line for line in (row(identity), row([*context_fields(ctx), *limits(quotas)])) if line]
+    rows = [line for line in (row(identity), row(workspace),
+                              row([context_meter(ctx), *limits(quotas)])) if line]
     return node("col", *rows, gap=0) if rows else None
 
 

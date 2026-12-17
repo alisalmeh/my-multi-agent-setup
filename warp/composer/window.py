@@ -2,6 +2,7 @@
 
 from functools import lru_cache, partial
 from pathlib import Path
+import shlex
 import time
 import unicodedata
 
@@ -11,12 +12,12 @@ from PySide6.QtGui import (
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from warp.launch_session import TAB_COLORS, launch
-from . import providers
+from . import providers, sessions
 from .state import abbreviated_path
 
 ROOT = Path(__file__).parent
@@ -200,13 +201,14 @@ class ComposerWindow(QWidget):
         self.expanded = False
         self.busy = False
         self.error = ""
+        self.active_accounts = {}
         self.catalogs, self.statuses, self.loading = {}, {}, set()
         self.defaults = {}
         self.pool = QThreadPool.globalInstance()
         self.catalog_finished.connect(self._receive_catalog)
         self.launch_finished.connect(self._receive_launch)
-        self.setWindowTitle("New Session")
-        self.resize(880, 680)
+        self.setWindowTitle("Session Composer")
+        self.resize(880, 580)
         self.setMinimumSize(600, 560)
         self.setAcceptDrops(True)
         self.setStyleSheet((ROOT / "style.qss").read_text(encoding="utf-8"))
@@ -214,6 +216,10 @@ class ComposerWindow(QWidget):
         self._setup_shortcuts()
         self._refresh()
         self._catalog()
+        self.session_timer = QTimer(self)
+        self.session_timer.timeout.connect(self._refresh_sessions)
+        self.session_timer.start(2000)
+        self._refresh_sessions()
         QTimer.singleShot(0, self.prompt.setFocus)
 
     @property
@@ -226,30 +232,77 @@ class ComposerWindow(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.viewport = scroll.viewport()
-        self.viewport.installEventFilter(self)
         outer.addWidget(scroll)
         page = QWidget()
         page_layout = QVBoxLayout(page)
-        page_layout.setContentsMargins(24, 40, 24, 16)
-        page_layout.addStretch(1)
+        page_layout.setContentsMargins(20, 20, 20, 14)
         scroll.setWidget(page)
 
-        content = self.content = QWidget()
-        content.setFixedWidth(680)
-        page_layout.addWidget(content, 0, Qt.AlignmentFlag.AlignHCenter)
+        board = QHBoxLayout()
+        board.setSpacing(22)
+        page_layout.addLayout(board, 1)
+        sidebar = QFrame()
+        sidebar.setObjectName("projectsPanel")
+        sidebar.setMinimumWidth(166)
+        sidebar.setMaximumWidth(260)
+        projects = QVBoxLayout(sidebar)
+        projects.setContentsMargins(10, 12, 10, 12)
+        projects.setSpacing(8)
+        board.addWidget(sidebar, 1)
+        heading = QHBoxLayout()
+        heading.addWidget(text("Projects", "sectionTitle"))
+        heading.addStretch()
+        browse = button("Browse…", self._browse, "quiet")
+        heading.addWidget(browse)
+        projects.addLayout(heading)
+        self.recent_layout = QVBoxLayout()
+        self.recent_layout.setSpacing(3)
+        projects.addLayout(self.recent_layout)
+        projects.addStretch(1)
+
+        content = QWidget()
+        board.addWidget(content, 2)
         body = QVBoxLayout(content)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(0)
-        self.mark = text("")
-        self.mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.mark.setFixedHeight(34)
-        body.addWidget(self.mark)
-        body.addSpacing(16)
-        welcome = text("What are we building today?", "welcome")
-        welcome.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        body.addWidget(welcome)
-        body.addSpacing(28)
+        body.setContentsMargins(0, 8, 0, 0)
+        body.setSpacing(10)
+        self.folder = button("", partial(self._toggle_picker, "project"), "activeProject")
+        self.folder.setIcon(QIcon(folder_icon(self.devicePixelRatioF())))
+        self.folder.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        body.addWidget(self.folder)
+        self.project_path = text("", "projectPath")
+        self.project_path.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        body.addWidget(self.project_path)
+
+        self.agent = text("Accounts", "sectionTitle")
+        body.addSpacing(8)
+        account_heading = QHBoxLayout()
+        account_heading.addWidget(self.agent)
+        account_heading.addStretch()
+        self.split_button = button("Copy split command", self._copy_split_command, "quiet")
+        self.split_button.setToolTip("Copy a command for the selected account and project")
+        account_heading.addWidget(self.split_button)
+        body.addLayout(account_heading)
+        accounts = QGridLayout()
+        accounts.setSpacing(8)
+        self.account_buttons = {}
+        account_group = QButtonGroup(self)
+        for index, key in enumerate(self._account_slots()):
+            if key not in self.accounts:
+                continue
+            account = self.accounts[key]
+            tile = button(display(account.label), partial(self._select_account, key), "accountTile")
+            tile.setCheckable(True)
+            account_group.addButton(tile)
+            tile.setIcon(QIcon(glyph(account.provider, account.accent, 20, self.devicePixelRatioF())))
+            tile.setStyleSheet(
+                f"QPushButton:checked {{ border-color: {account.accent}; color: {account.accent}; }}"
+            )
+            self.account_buttons[key] = tile
+            accounts.addWidget(tile, *divmod(index, 2))
+        accounts.setColumnStretch(0, 1)
+        accounts.setColumnStretch(1, 1)
+        body.addLayout(accounts)
+        body.addSpacing(8)
 
         self.card = QFrame()
         self.card.setObjectName("composerCard")
@@ -274,40 +327,25 @@ class ComposerWindow(QWidget):
         tools = QHBoxLayout()
         tools.setSpacing(2)
         card.addLayout(tools)
-        self.folder = button("", partial(self._toggle_picker, "project"))
-        self.folder.setIcon(QIcon(folder_icon(self.devicePixelRatioF())))
-        self.folder.setMinimumWidth(90)
-        self.folder.setMaximumWidth(200)
-        tools.addWidget(self.folder)
         tools.addStretch(1)
-        self.agent = button("", partial(self._toggle_picker, "account"))
         self.model_chip = button("", partial(self._toggle_picker, "model"))
         self.effort_chip = button("", partial(self._toggle_picker, "effort"))
-        for chip in (self.agent, self.model_chip, self.effort_chip):
+        for chip in (self.model_chip, self.effort_chip):
             chip.setMaximumWidth(150)
             tools.addWidget(chip)
         tools.addSpacing(6)
-        self.send = button("↑", self._start, "send")
-        self.send.setFixedSize(32, 32)
+        self.send = button("Open in Warp", self._start, "send")
+        self.send.setFixedHeight(32)
         self.send.setAccessibleName("Start session")
         tools.addWidget(self.send)
         self.status = text("", "status")
         self.status.setWordWrap(True)
-        body.addSpacing(6)
         body.addWidget(self.status)
-        body.addSpacing(26)
-        heading = QHBoxLayout()
-        heading.setContentsMargins(10, 0, 5, 0)
-        heading.addWidget(text("Recent projects", "muted"))
-        heading.addStretch()
-        browse = button("Browse…", self._browse, "quiet")
-        browse.setIcon(QIcon(folder_icon(self.devicePixelRatioF())))
-        heading.addWidget(browse)
-        body.addLayout(heading)
-        self.recent_layout = QVBoxLayout()
-        self.recent_layout.setSpacing(2)
-        body.addLayout(self.recent_layout)
-        page_layout.addStretch(2)
+        self.split_hint = text("", "muted")
+        self.split_hint.setWordWrap(True)
+        self.split_hint.hide()
+        body.addWidget(self.split_hint)
+        body.addStretch(1)
         hints = QHBoxLayout()
         hints.addStretch()
         keys = (("Ctrl+Enter", "Start"), ("Ctrl+O", "Browse"), ("Ctrl+F", "Projects"),
@@ -343,9 +381,6 @@ class ComposerWindow(QWidget):
             self.close()
 
     def eventFilter(self, obj, event):
-        if obj is getattr(self, "viewport", None) and event.type() == QEvent.Type.Resize:
-            if hasattr(self, "content"):
-                self.content.setFixedWidth(min(680, event.size().width() - 48))
         if obj is getattr(self, "prompt", None) and event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
             self._card_accent(event.type() == QEvent.Type.FocusIn)
         return super().eventFilter(obj, event)
@@ -404,14 +439,16 @@ class ComposerWindow(QWidget):
 
     def _refresh(self, render_projects=True):
         account = self.account
-        self.mark.setPixmap(glyph(account.provider, account.accent, 34, self.devicePixelRatioF()))
-        self.agent.setIcon(QIcon(glyph(account.provider, account.accent, 14, self.devicePixelRatioF())))
-        self.agent.setText(display(account.label) + "  ⌄")
-        self.agent.setAccessibleName(f"Account: {account.label}")
+        for key, tile in self.account_buttons.items():
+            tile.setChecked(key == self.account_id)
+            tile.setEnabled(not self.busy)
+        self._update_session_labels()
         folder = display(self.project.name or self.project) if self.project else "Select folder"
-        self.folder.setText(self.folder.fontMetrics().elidedText(
-            folder + "  ⌄", Qt.TextElideMode.ElideMiddle, 148))
+        self.folder.setText(folder + "  ⌄")
         self.folder.setToolTip(str(self.project or "Choose a project folder"))
+        self.project_path.setText(display(abbreviated_path(self.project)) if self.project else "")
+        self.project_path.setToolTip(str(self.project or ""))
+        self.project_path.setVisible(bool(self.project))
         selected = self._selected_model() or {}
         configured, configured_effort = self.defaults.get(self.account_id, (None, None))
         actual = self.model or configured
@@ -425,7 +462,7 @@ class ComposerWindow(QWidget):
         issue = self._blocking()
         self.send.setEnabled(not self.busy and not issue)
         self.send.setToolTip(issue or "Start session (Ctrl+Enter)")
-        self.send.setText("…" if self.busy else "↑")
+        self.send.setText("Opening…" if self.busy else "Open in Warp")
         self.send.setStyleSheet(f"QPushButton:enabled {{ background: {account.accent}; }}")
         self.status.setText(self.error or (issue if self.project else ""))
         self.status.setVisible(bool(self.status.text()))
@@ -439,6 +476,42 @@ class ComposerWindow(QWidget):
                     widget.setProperty("selected", widget.property("path") == str(self.project))
                     widget.style().unpolish(widget)
                     widget.style().polish(widget)
+
+    def _refresh_sessions(self):
+        projects = set(self.prefs.projects())
+        if self.project is not None:
+            projects.add(self.project)
+        active = sessions.open_accounts(projects, self.accounts)
+        if active != self.active_accounts:
+            self.active_accounts = active
+            self._update_session_labels()
+
+    def _update_session_labels(self):
+        active = self.active_accounts.get(self.project, set())
+        for key, tile in self.account_buttons.items():
+            label = display(self.accounts[key].label)
+            tile.setText(label + ("\n● Open in Warp" if key in active else ""))
+        self.split_button.setVisible(bool(active))
+        self.split_button.setEnabled(not self.busy)
+        for index in range(self.recent_layout.count()):
+            row = self.recent_layout.itemAt(index).widget()
+            if row is not None and row.objectName() == "projectRow":
+                self._project_activity(Path(row.property("path")), row.findChild(QLabel, "projectPath"))
+
+    def _copy_split_command(self):
+        if not self.project:
+            return
+        command = shlex.join(("session-composer", "start", self.account_id,
+                              "--here", "--project", str(self.project)))
+        QApplication.clipboard().setText(command)
+        self.split_hint.setText("Copied. In Warp, click the existing pane, press Ctrl+Shift+D, "
+                                "then paste and run the command in the new pane.")
+        self.split_hint.show()
+
+    def _project_activity(self, path, label):
+        count = len(self.active_accounts.get(path, ()))
+        label.setText(f"{count} open" if count else display(abbreviated_path(path)))
+        label.setToolTip(str(path))
 
     def _catalog(self, refresh=False):
         key = self.account_id
@@ -662,6 +735,7 @@ class ComposerWindow(QWidget):
         layout.addLayout(block, 1)
         choose = ProjectButton(name)
         choose.setObjectName("projectName")
+        choose.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         choose.setToolTip(str(path))
         choose.setAccessibleName(f"{path.name or path}, {path}")
         choose.clicked.connect(lambda: self._select_project(path))
@@ -672,6 +746,8 @@ class ComposerWindow(QWidget):
         fixed_label(location, 11)
         location.setMaximumWidth(540 if not picker else 220)
         location.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        if not picker:
+            self._project_activity(path, location)
         block.addWidget(location)
         if picker:
             picker.track(choose)
@@ -680,8 +756,9 @@ class ComposerWindow(QWidget):
                       partial(self._project_action, self.prefs.toggle_favorite, path), "star")
         star.setAccessibleName(("Unpin " if favorite else "Pin ") + str(path.name))
         layout.addWidget(star)
-        timestamp = self.prefs.data["recents"].get(str(path))
-        layout.addWidget(text(relative_time(timestamp), "muted"))
+        if picker:
+            timestamp = self.prefs.data["recents"].get(str(path))
+            layout.addWidget(text(relative_time(timestamp), "muted"))
         if removable:
             remove = button("×", partial(self._project_action, self.prefs.remove_recent, path), "quiet")
             remove.setAccessibleName("Remove from recents: " + str(path.name))
@@ -691,13 +768,14 @@ class ComposerWindow(QWidget):
 
     def _render_recents(self):
         self._clear(self.recent_layout)
-        projects = self.prefs.projects()
+        projects = self.prefs.projects(favorites_first=True)
         for path in projects if self.expanded else projects[:4]:
             self.recent_layout.addWidget(self._project_row(
                 path, removable=str(path) in self.prefs.data["recents"]))
         if not projects:
-            self.recent_layout.addWidget(text(
-                "Projects you open appear here. Browse or drop a folder onto the window.", "empty"))
+            empty = text("Browse to add a project.", "empty")
+            empty.setWordWrap(True)
+            self.recent_layout.addWidget(empty)
         if len(projects) > 4:
             label = "Show fewer" if self.expanded else f"Show all {len(projects)}"
             self.recent_layout.addWidget(button(label, self._toggle_recents, "quiet"),
@@ -729,6 +807,8 @@ class ComposerWindow(QWidget):
         except (OSError, ValueError):
             self.error = "Choose an accessible folder and check Composer preferences permissions."
         self.model, self.effort = self.prefs.choices(self.account_id, self.project)
+        self.split_hint.hide()
+        self._refresh_sessions()
         self._refresh(render_projects=recent)
         self.prompt.setFocus()
 
@@ -754,6 +834,7 @@ class ComposerWindow(QWidget):
             self.open_picker.close()
         if key != self.account_id:
             self.account_id = key
+            self.split_hint.hide()
             self.model, self.effort = self.prefs.choices(key, self.project)
             self.error = ""
             self._refresh()
@@ -794,7 +875,7 @@ class ComposerWindow(QWidget):
             try:
                 launch(project, account, model=model, effort=effort, prompt=prompt,
                        accounts_file=self.metadata, preview=self.preview,
-                       expected_account=expected_account, handoff=True)
+                       expected_account=expected_account, handoff=True, color=True)
             except Exception as exc:
                 self.launch_finished.emit(request, f"Warp launch failed. {display(exc)}")
             else:
