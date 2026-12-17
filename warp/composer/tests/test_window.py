@@ -70,6 +70,24 @@ class WindowTest(unittest.TestCase):
         self.assertLess(self.window.card.width(), 560)
         self.assertLess(self.window.send.geometry().right(), self.window.card.width())
 
+    def test_account_numbers_stay_the_same_in_a_subset(self):
+        from PySide6.QtGui import QShortcut
+        from warp.composer.window import ComposerWindow
+
+        self.window.close()
+        accounts = {key: self.accounts[key] for key in ("claude-work", "codex-work")}
+        window = ComposerWindow(accounts, self.metadata, self.prefs, "claude-work")
+        window.show()
+        self.addCleanup(window.close)
+        self.app.processEvents()
+        keys = {shortcut.key().toString() for shortcut in window.findChildren(QShortcut)}
+        self.assertIn("Ctrl+2", keys)
+        self.assertIn("Ctrl+4", keys)
+        self.assertNotIn("Ctrl+1", keys)
+        window._toggle_picker("account")
+        QTest.keyClick(window.open_picker.rows[0], Qt.Key.Key_4)
+        self.assertEqual(window.account_id, "codex-work")
+
     def test_project_search_survives_favorite_and_supports_keyboard_selection(self):
         self.window._select_project(self.project, recent=True)
         other = self.project.with_name("parallel docs")

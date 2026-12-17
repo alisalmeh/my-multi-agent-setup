@@ -62,3 +62,12 @@ class StorageTest(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=8) as pool:
             added = list(pool.map(self.registry.register, folders))
         self.assertCountEqual(self.registry.list_projects(), added)
+
+    def test_a_symlink_cannot_replace_the_registry_lock(self):
+        existing = self.root / "other-file"
+        existing.write_text("existing")
+        self.path.with_name(self.path.name + ".lock").symlink_to(existing)
+        with self.assertRaises(RegistryStorageError):
+            self.registry.register(self.root)
+        self.assertEqual(existing.read_text(), "existing")
+        self.assertFalse(self.path.exists())

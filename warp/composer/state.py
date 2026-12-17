@@ -1,19 +1,12 @@
 """Path-based project history and launch preferences."""
 
 from contextlib import contextmanager
-import fcntl
 import json
-import os
 from pathlib import Path
-import tempfile
 import time
 
+from warp.files import atomic_json, file_lock, unique_keys, xdg_root
 from warp.project_registry.models import directory
-
-
-def xdg_root(variable, fallback):
-    path = Path(os.environ.get(variable, ""))
-    return path if path.is_absolute() else Path.home() / fallback
 
 
 def abbreviated_path(path):
@@ -24,20 +17,6 @@ def abbreviated_path(path):
     return "~" if relative == Path(".") else f"~/{relative}"
 
 
-def atomic_json(path, data):
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                     delete=False) as handle:
-        temp = Path(handle.name)
-        try:
-            json.dump(data, handle, ensure_ascii=True)
-            handle.flush()
-            os.fsync(handle.fileno())
-            os.replace(temp, path)
-        finally:
-            temp.unlink(missing_ok=True)
-
-
 class Preferences:
     def __init__(self, path=None):
         self.path = path or xdg_root("XDG_CONFIG_HOME", ".config") / "session-composer/preferences.json"
@@ -46,7 +25,7 @@ class Preferences:
     def _read(self):
         try:
             with self.path.open(encoding="utf-8") as handle:
-                data = json.load(handle)
+                data = json.load(handle, object_pairs_hook=unique_keys)
         except FileNotFoundError:
             return dict(version=1, recents={}, favorites=[], accounts={}, projects={})
         if (not isinstance(data, dict) or type(data.get("version")) is not int
@@ -76,9 +55,7 @@ class Preferences:
 
     @contextmanager
     def _edit(self):
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with self.path.with_suffix(".lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with file_lock(self.path.with_suffix(".lock")):
             data = self._read()
             yield data
             atomic_json(self.path, data)

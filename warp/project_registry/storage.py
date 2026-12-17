@@ -1,19 +1,14 @@
-import fcntl
 import json
-import os
-import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID
 
+from warp.files import atomic_json, file_lock, unique_keys, xdg_root
 from .models import Project, RegistryStorageError
 
 
 def default_path() -> Path:
-    base = Path(os.environ.get("XDG_CONFIG_HOME", ""))
-    if not base.is_absolute():
-        base = Path.home() / ".config"
-    path = base / "session-composer" / "projects.json"
+    path = xdg_root("XDG_CONFIG_HOME", ".config") / "session-composer/projects.json"
     try:
         checkout = Path(__file__).resolve().parents[2]
         if (checkout / ".git").exists() and checkout in path.resolve().parents:
@@ -23,15 +18,8 @@ def default_path() -> Path:
     return path
 
 
-def _unique_keys(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate JSON key")
-    return result
-
-
 def _decode(raw: str) -> list[Project]:
-    data = json.loads(raw, object_pairs_hook=_unique_keys)
+    data = json.loads(raw, object_pairs_hook=unique_keys)
     if not isinstance(data, dict) or data.keys() != {"version", "projects"}:
         raise ValueError("invalid registry structure")
     if type(data["version"]) is not int or data["version"] != 1:
@@ -75,27 +63,11 @@ class Storage:
     @contextmanager
     def transaction(self):
         try:
-            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             # Lock a stable inode because the registry itself is replaced.
-            with self.path.with_name(self.path.name + ".lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+            with file_lock(self.path.with_name(self.path.name + ".lock")):
                 projects = self.read()
                 yield projects
-                self._write(projects)
+                data = {"version": 1, "projects": [p.record() for p in projects]}
+                atomic_json(self.path, data, indent=2, ensure_ascii=False)
         except (OSError, UnicodeError) as exc:
             raise RegistryStorageError(f"Cannot update {self.path}: {exc}") from exc
-
-    def _write(self, projects):
-        data = {"version": 1, "projects": [p.record() for p in projects]}
-        temp = tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=self.path.parent, delete=False
-        )
-        try:
-            with temp:
-                json.dump(data, temp, ensure_ascii=False, indent=2)
-                temp.write("\n")
-                temp.flush()
-                os.fsync(temp.fileno())
-            os.replace(temp.name, self.path)
-        finally:
-            Path(temp.name).unlink(missing_ok=True)

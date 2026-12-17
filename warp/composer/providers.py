@@ -10,8 +10,8 @@ import subprocess
 import time
 import tomllib
 
+from warp.files import atomic_json, xdg_root
 from warp.launch_session import PROFILES, account_environment
-from .state import atomic_json, xdg_root
 
 
 CLAUDE_MODELS = (

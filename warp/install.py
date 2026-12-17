@@ -1,7 +1,6 @@
 """Install the Linux/Warp integration into the current user's home."""
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -11,19 +10,19 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import tomllib
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from warp.composer.state import xdg_root
+from warp.files import file_lock, replace_file, xdg_root
+from warp.install_state import (
+    InstalledFiles, SERVER, SOURCE, references_runtime, runtime_files, venv_inventory,
+)
 from warp.launch_session import (
     AUTH_OVERRIDES, PROFILES, TAB_COLORS, LaunchError, _toml_string, load_accounts,
 )
 
-SOURCE = Path(__file__).resolve().parent
-SERVER = "multi-agent-indigo"
 QT_REQUIREMENT = "PySide6-Essentials==6.12.1"
 VENV_CHECK = """
 from pathlib import Path
@@ -32,116 +31,6 @@ assert sys.version_info >= (3, 11) and sys.prefix != sys.base_prefix
 assert Path(sys.prefix).resolve() == Path(sys.argv[1]).resolve()
 """
 QT_CHECK = VENV_CHECK + "from PySide6 import QtCore, QtGui, QtNetwork, QtSvg, QtTest, QtWidgets"
-
-
-def replace_file(path, content, mode):
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
-        temp = Path(handle.name)
-        try:
-            os.fchmod(handle.fileno(), mode)
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-            temp.replace(path)
-        finally:
-            temp.unlink(missing_ok=True)
-
-
-class InstalledFiles:
-    """Track only files created by the installer, with their installed contents."""
-
-    def __init__(self, path):
-        self.path = path
-        if path.is_symlink() or (path.exists() and not path.is_file()):
-            raise RuntimeError("Installer file records must be a regular file")
-        self.hashes = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        if not isinstance(self.hashes, dict):
-            raise RuntimeError("Invalid installer file records")
-        self.components_path = path.with_name("installed-components.json")
-        if self.components_path.is_symlink() or (
-            self.components_path.exists() and not self.components_path.is_file()
-        ):
-            raise RuntimeError("Installer component records must be a regular file")
-        self.components = (
-            json.loads(self.components_path.read_text(encoding="utf-8"))
-            if self.components_path.exists()
-            else {"version": 1, "legacy": path.exists(), "huds": {}, "venv": None}
-        )
-        if (not isinstance(self.components, dict) or self.components.get("version") != 1
-                or not isinstance(self.components.get("huds"), dict)
-                or not isinstance(self.components.get("venv"), (dict, type(None)))):
-            raise RuntimeError("Invalid installer component records")
-
-    def save_components(self):
-        replace_file(self.components_path, (json.dumps(self.components, indent=2) + "\n").encode(), 0o600)
-
-    def save_files(self):
-        replace_file(self.path, (json.dumps(self.hashes, indent=2) + "\n").encode(), 0o600)
-
-    def write(self, path, content, mode=0o644, *, required=False):
-        digest = hashlib.sha256(content).hexdigest()
-        key = str(path)
-        occupied = path.is_symlink() or path.exists()
-        if occupied and not path.is_symlink() and path.is_file():
-            old = hashlib.sha256(path.read_bytes()).hexdigest()
-            if old == digest and (not mode & 0o111 or os.access(path, os.X_OK)):
-                return
-            occupied = old != self.hashes.get(key)
-        if occupied:
-            message = f"Keeping existing file {path}"
-            if required:
-                raise RuntimeError(message + ". Choose a different install location or move that file aside.")
-            print(message)
-            return
-        replace_file(path, content, mode)
-        self.hashes[key] = digest
-        self.save_files()
-
-
-def venv_inventory(root, known=None):
-    """Describe the files and links in an installer-created environment."""
-    inventory = {}
-    for path in root.rglob("*"):
-        relative = path.relative_to(root).as_posix()
-        if known is not None and relative not in known:
-            inventory[relative] = "unrecorded"
-            continue
-        mode = path.lstat().st_mode
-        if stat.S_ISLNK(mode):
-            entry = "link:" + os.readlink(path)
-        elif stat.S_ISDIR(mode):
-            entry = "dir"
-        elif stat.S_ISREG(mode):
-            with path.open("rb") as handle:
-                entry = f"file:{stat.S_IMODE(mode):o}:" + hashlib.file_digest(handle, "sha256").hexdigest()
-        else:
-            entry = "special"
-        inventory[relative] = entry
-    return inventory
-
-
-def references_runtime(value, root):
-    if isinstance(value, dict):
-        return any(references_runtime(item, root) for item in value.values())
-    if isinstance(value, list):
-        return any(references_runtime(item, root) for item in value)
-    if isinstance(value, str):
-        if str(root) in value:
-            return True
-        try:
-            return any(str(root) in argument for argument in shlex.split(value))
-        except ValueError:
-            return False
-    return False
-
-
-def runtime_files():
-    paths = ["launch_session.py", "statusline.sh", "composer/style.qss", "codex/statusline.py",
-             "codex/ui-extensions-versioning.json"]
-    for pattern in ("composer/*.py", "composer/assets/*.svg", "project_registry/*.py"):
-        paths.extend(str(path.relative_to(SOURCE)) for path in SOURCE.glob(pattern))
-    return paths
 
 
 def require_program(name):
@@ -184,7 +73,7 @@ def configure_hud(account, python, app, metadata, files):
     """Add only the installer setting. Preserve existing file text and mode."""
     claude = account.provider == "claude"
     path = account.home / ("settings.json" if claude else "config.toml")
-    if path.is_symlink() or (path.exists() and not path.is_file()):
+    if path.resolve() != path or (path.exists() and not path.is_file()):
         print(f"{account.id}: kept existing {path.name} link or special file")
         return
     original = path.read_bytes() if path.exists() else None
@@ -233,7 +122,7 @@ def configure_hud(account, python, app, metadata, files):
         )
         updated = content + fragment
         tomllib.loads(updated)
-    if path.is_symlink() or (path.read_bytes() if path.exists() else None) != original:
+    if path.resolve() != path or (path.read_bytes() if path.exists() else None) != original:
         raise RuntimeError("profile settings changed during installation")
     mode = stat.S_IMODE(path.stat().st_mode) if original is not None else 0o600
     installed = updated.encode("utf-8")
@@ -261,7 +150,7 @@ def desktop_exec(path):
 def install(args):
     if sys.platform != "linux":
         raise RuntimeError("The Warp installer requires Linux")
-    chosen, source = load_accounts(args.accounts_file)
+    chosen, _ = load_accounts(args.accounts_file)
     selection = args.account or list(chosen)
     if not selection or any(key not in chosen or key not in TAB_COLORS for key in selection):
         raise RuntimeError("Select known account IDs present in the account metadata")
@@ -282,14 +171,11 @@ def install(args):
         raise RuntimeError("The Composer data path cannot contain line breaks or '{{'")
     if root.is_symlink():
         raise RuntimeError("Composer installation directory is a symbolic link")
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock = root / "install.lock"
-    with lock.open("a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        install_files(accounts, binaries, tools, source, data, root)
+    with file_lock(root / "install.lock"):
+        install_files(accounts, binaries, tools, root)
 
 
-def install_files(accounts, binaries, tools, source, data, root):
+def install_files(accounts, binaries, tools, root):
     app = root / "app/warp"
     metadata = app / "accounts.example.json"
     local_bin = (Path.home() / ".local/bin").resolve()
@@ -305,13 +191,11 @@ def install_files(accounts, binaries, tools, source, data, root):
     for relative in runtime_files():
         files.write(app / relative, (SOURCE / relative).read_bytes(), required=True)
 
-    # Keep only public display metadata and resolved profile homes in the runtime copy.
-    raw = json.loads(source.read_text(encoding="utf-8"))
-    rows = {row["id"]: row for row in raw["accounts"]}
-    display_fields = ("id", "provider", "label", "title", "accent", "badge", "badgeBackground")
     selected = [
-        {key: rows[account.id][key] for key in display_fields if key in rows[account.id]}
-        | {"home": str(account.home)} for account in accounts
+        {"id": a.id, "provider": a.provider, "label": a.label, "title": a.title,
+         "home": str(a.home), "accent": a.accent, "badge": a.badge,
+         "badgeBackground": a.badge_background}
+        for a in accounts
     ]
     files.write(metadata, (json.dumps({"accounts": selected}, indent=2) + "\n").encode(),
                 0o600, required=True)
@@ -327,11 +211,14 @@ def install_files(accounts, binaries, tools, source, data, root):
     files.write(composer, contents, 0o755, required=True)
     files.write(local_bin / composer.name, contents, 0o755)
 
+    data = root.parent
     warp_data = data / "warp-terminal"
     theme = SOURCE / "themes/multi-agent-indigo.yaml"
     files.write(warp_data / "themes" / theme.name, theme.read_bytes())
     for account in accounts:
         account.home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if account.home.resolve(strict=True) != account.home:
+            raise LaunchError(f"{account.id} profile directory changed during installation")
         variable = PROFILES[account.provider]
         home = shlex.quote(str(account.home))
         provider = shlex.quote(binaries[account.provider])

@@ -1,6 +1,6 @@
 """Qt Widgets implementation of the upstream Session Composer."""
 
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 import time
 import unicodedata
@@ -37,6 +37,7 @@ def display(value):
                    for char in str(value))
 
 
+@lru_cache(maxsize=24)
 def glyph(provider, accent, size, ratio):
     svg = (ROOT / "assets" / f"{provider}.svg").read_bytes()
     renderer = QSvgRenderer(QByteArray(svg.replace(b"#000", accent.encode("ascii"))))
@@ -49,6 +50,7 @@ def glyph(provider, accent, size, ratio):
     return pixels
 
 
+@lru_cache(maxsize=4)
 def folder_icon(ratio):
     size = 14
     pixels = QPixmap(round(size * ratio), round(size * ratio))
@@ -115,6 +117,7 @@ class Picker(QDialog):
         self.setFixedWidth(width)
         self.anchor = anchor
         self.rows = []
+        self.numbered_rows = None
         self.columns = 1
         self.scroller = None
         self.search = None
@@ -157,8 +160,12 @@ class Picker(QDialog):
                     return True
             if not isinstance(obj, QLineEdit) and KEY.Key_1 <= key <= KEY.Key_9:
                 index = key - KEY.Key_1
-                if index < len(self.rows):
-                    self.rows[index].click()
+                if self.numbered_rows is not None:
+                    target = self.numbered_rows.get(index)
+                else:
+                    target = self.rows[index] if index < len(self.rows) else None
+                if target is not None:
+                    target.click()
                     return True
         return super().eventFilter(obj, event)
 
@@ -323,15 +330,14 @@ class ComposerWindow(QWidget):
             "Ctrl+Shift+M": partial(self._toggle_picker, "model"),
             "Ctrl+Shift+E": partial(self._toggle_picker, "effort"), "Escape": self._escape,
         }
-        for index, key in enumerate(self._account_order(), 1):
-            if index <= 9:
+        for index, key in enumerate(self._account_slots()[:9], 1):
+            if key in self.accounts:
                 actions[f"Ctrl+{index}"] = partial(self._select_account, key)
         for key, action in actions.items():
             QShortcut(QKeySequence(key), self).activated.connect(action)
 
-    def _account_order(self):
-        return [key for key in PROFILE_ORDER if key in self.accounts] + [
-            key for key in self.accounts if key not in PROFILE_ORDER]
+    def _account_slots(self):
+        return (*PROFILE_ORDER, *(key for key in self.accounts if key not in PROFILE_ORDER))
 
     def _escape(self):
         if self.open_picker:
@@ -522,14 +528,16 @@ class ComposerWindow(QWidget):
             grid = QGridLayout()
             grid.setSpacing(4)
             picker.columns = 2
-            keys = self._account_order()
-            for index, key in enumerate(keys):
-                account = self.accounts[key]
-                position = PROFILE_ORDER.index(key) if key in PROFILE_ORDER else 4 + index
+            picker.numbered_rows = {}
+            for position, key in enumerate(self._account_slots()):
+                account = self.accounts.get(key)
+                if account is None:
+                    continue
                 item = self._option(picker, display(account.label), partial(self._select_account, key),
                                     key == self.account_id)
                 item.setIcon(QIcon(glyph(account.provider, account.accent, 18, self.devicePixelRatioF())))
                 item.setToolTip(str(account.home))
+                picker.numbered_rows[position] = item
                 grid.addWidget(item, position // 2, position % 2)
             picker.layout.addLayout(grid)
         else:

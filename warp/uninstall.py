@@ -1,8 +1,6 @@
 """Remove the Linux/Warp files and HUD entries recorded by the installer."""
 
 import argparse
-from contextlib import nullcontext
-import fcntl
 import hashlib
 import json
 from pathlib import Path
@@ -13,10 +11,9 @@ import tomllib
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from warp.composer.state import xdg_root
-from warp.install import (
-    InstalledFiles, SERVER, TAB_COLORS, references_runtime, replace_file, runtime_files, venv_inventory,
-)
+from warp.files import file_lock, replace_file, xdg_root
+from warp.install_state import InstalledFiles, SERVER, references_runtime, runtime_files, venv_inventory
+from warp.launch_session import TAB_COLORS
 
 
 def allowed_files(data, root):
@@ -205,14 +202,7 @@ def uninstall(dry_run=False):
         return
     if root.is_symlink():
         raise RuntimeError("Composer installation directory is a symbolic link")
-    lock_path = root / "install.lock"
-    if lock_path.is_symlink():
-        raise RuntimeError("Installer lock is a symbolic link")
-    lock = (nullcontext() if dry_run and not lock_path.exists()
-            else lock_path.open("r" if dry_run else "a"))
-    with lock as handle:
-        if handle is not None:
-            fcntl.flock(handle, fcntl.LOCK_SH if dry_run else fcntl.LOCK_EX)
+    with file_lock(root / "install.lock", shared=dry_run, allow_missing=dry_run):
         files = InstalledFiles(manifest)
         protected = remove_huds(files, dry_run)
         unchanged, keep_runtime = removable_files(files, data, root)

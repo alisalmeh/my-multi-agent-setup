@@ -42,14 +42,18 @@ class Account:
     title: str
     home: Path
     accent: str
+    badge: str = ""
+    badge_background: str = ""
 
 
 def load_accounts(accounts_file=None):
     """Read the display metadata and resolved homes used by the launcher."""
+    from warp.files import unique_keys
+
     filename = Path(accounts_file or os.getenv("MULTI_AGENT_ACCOUNTS_FILE")
                     or HERE / "accounts.example.json").expanduser().resolve(strict=True)
     try:
-        rows = json.loads(filename.read_text(encoding="utf-8"))["accounts"]
+        rows = json.loads(filename.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)["accounts"]
         if not isinstance(rows, list):
             raise ValueError
         accounts, homes = {}, set()
@@ -74,7 +78,11 @@ def load_accounts(accounts_file=None):
                 raise ValueError
             if key in TAB_COLORS and provider != key.split("-", 1)[0]:
                 raise ValueError
-            accounts[key] = Account(key, provider, label, title, home, accent)
+            badge = row.get("badge") or label
+            background = row.get("badgeBackground") or ""
+            if not isinstance(badge, str) or not isinstance(background, str):
+                raise ValueError
+            accounts[key] = Account(key, provider, label, title, home, accent, badge, background)
             homes.add(home)
     except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
         raise LaunchError("Invalid account metadata or duplicate account ID/home") from None
@@ -203,14 +211,14 @@ def _toml_string(value):
 def launch(project, account_id, *, model=None, effort=None, prompt="",
            accounts_file=None, preview=False, expected_account=None):
     """Request a named Warp tab. Return its URI and paths for pending cleanup."""
+    from warp.files import xdg_root
+
     request, title = _request(project, account_id, model, effort, prompt,
                               accounts_file, expected_account)
     title = "".join(c if unicodedata.category(c) not in {"Cc", "Cf", "Cs"} else " "
                     for c in title)
     title = title.replace("{{", "｛｛").replace("}}", "｝｝")
-    data_home = Path(os.getenv("XDG_DATA_HOME", ""))
-    if not data_home.is_absolute():
-        data_home = Path.home() / ".local/share"
+    data_home = xdg_root("XDG_DATA_HOME", ".local/share")
     edition = "-preview" if preview else ""
     tabs = data_home / f"warp-terminal{edition}" / "tab_configs"
     tabs.mkdir(parents=True, exist_ok=True)
