@@ -12,7 +12,10 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from warp.files import file_lock, replace_file, xdg_root
-from warp.install_state import InstalledFiles, SERVER, references_runtime, runtime_files, venv_inventory
+from warp.install_state import (
+    InstalledFiles, SERVER, obsolete_files, references_runtime, regular_file, runtime_files,
+    venv_inventory,
+)
 from warp.launch_session import TAB_COLORS
 
 
@@ -22,15 +25,10 @@ def allowed_files(data, root):
         {root / "app/warp" / name for name in (*runtime_files(), "accounts.example.json")}
         | {root / "bin" / name for name in commands}
         | {(Path.home() / ".local/bin").resolve() / name for name in commands}
-        | {data / "warp-terminal/tab_configs" / f"multi_agent_{name.replace('-', '_')}.toml"
-           for name in TAB_COLORS}
+        | obsolete_files(root)
         | {data / "warp-terminal/themes/multi-agent-indigo.yaml",
            data / "applications/io.github.my-multi-agent-setup.SessionComposer.desktop"}
     )
-
-
-def regular_file(path):
-    return not path.is_symlink() and path.is_file() and path.resolve() == path
 
 
 def json_without_status_line(text):

@@ -14,6 +14,17 @@ def xdg_root(variable, fallback):
     return path if path.is_absolute() else Path.home() / fallback
 
 
+def project_directory(value):
+    try:
+        if str(value).strip():
+            path = Path(value).expanduser().resolve(strict=True)
+            if path.is_dir():
+                return path
+    except (OSError, RuntimeError, TypeError, ValueError):
+        pass
+    raise ValueError(f"Expected an accessible directory: {value!r}")
+
+
 @contextmanager
 def file_lock(path, *, shared=False, allow_missing=False):
     if not shared:

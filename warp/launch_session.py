@@ -28,6 +28,11 @@ AUTH_OVERRIDES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
 RUN_DIRECTORY = re.compile(r"(session_composer_[0-9a-f]{32})_[a-z0-9_]+")
 REQUEST_LIFETIME = 24 * 60 * 60
 DISPATCH_TIMEOUT = 15
+HANDOFF_DIR = ".session-composer"
+HANDOFF_FILE = "handoff.md"
+HANDOFF_PROMPT = f"""Read {HANDOFF_DIR}/{HANDOFF_FILE} in this project before working. Use it as historical context for the current goal, completed work, decisions, checks, and next step. Check that the notes still match the working tree.
+
+Keep that file concise and up to date at each meaningful checkpoint, including before your final reply. Record the goal, changes and decisions, checks run, blockers, and the next step. Leave out credentials, secrets, and raw conversation history."""
 
 
 class LaunchError(Exception):
@@ -96,11 +101,39 @@ def _account(account_id, accounts_file):
     return accounts[account_id], filename
 
 
-def _request(project, account_id, model, effort, prompt, accounts_file,
-             expected_account=None):
-    from warp.project_registry.models import directory
+def _project_prompt(cwd, prompt):
+    folder = cwd / HANDOFF_DIR
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for name, initial in ((".gitignore", b"*\n"), (HANDOFF_FILE, b"")):
+                try:
+                    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600,
+                                 dir_fd=directory)
+                except FileExistsError:
+                    info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                    if not stat.S_ISREG(info.st_mode):
+                        raise LaunchError(f"{folder / name} must be a regular file")
+                    continue
+                with os.fdopen(fd, "wb") as file:
+                    file.write(initial)
+        finally:
+            os.close(directory)
+    except OSError as exc:
+        raise LaunchError(f"Could not prepare the project handoff. {exc}") from exc
+    task = prompt if prompt.strip() else (
+        "If the handoff has an unfinished task, continue from its next step. "
+        "Otherwise, ask me what to work on."
+    )
+    return f"{HANDOFF_PROMPT}\n\n{task}"
 
-    cwd = directory(project)
+
+def _request(project, account_id, model, effort, prompt, accounts_file,
+             expected_account=None, handoff=False):
+    from warp.files import project_directory
+
+    cwd = project_directory(project)
     account, filename = _account(account_id, accounts_file)
     if expected_account is not None and account != expected_account:
         raise LaunchError("Account metadata changed. Reopen Session Composer before launching.")
@@ -122,6 +155,8 @@ def _request(project, account_id, model, effort, prompt, accounts_file,
                     else ("-c", f'model_reasoning_effort="{effort}"'))
     if "\0" in prompt:
         raise LaunchError("The initial prompt contains a NUL character")
+    if handoff:
+        prompt = _project_prompt(cwd, prompt)
     if prompt.strip():
         argv.extend(("--", prompt))
     return {
@@ -209,12 +244,12 @@ def _toml_string(value):
 
 
 def launch(project, account_id, *, model=None, effort=None, prompt="",
-           accounts_file=None, preview=False, expected_account=None):
+           accounts_file=None, preview=False, expected_account=None, handoff=False):
     """Request a named Warp tab. Return its URI and paths for pending cleanup."""
     from warp.files import xdg_root
 
     request, title = _request(project, account_id, model, effort, prompt,
-                              accounts_file, expected_account)
+                              accounts_file, expected_account, handoff)
     title = "".join(c if unicodedata.category(c) not in {"Cc", "Cf", "Cs"} else " "
                     for c in title)
     title = title.replace("{{", "｛｛").replace("}}", "｝｝")
@@ -282,14 +317,13 @@ def main():
     if not __package__:
         # The public direct-script entry point needs the checkout import root.
         sys.path.insert(0, str(HERE.parent))
-    from warp.project_registry import RegistryError
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("account", help="exact account ID from the account metadata")
     parser.add_argument("--project", default=".")
     parser.add_argument("--model")
     parser.add_argument("--effort")
     parser.add_argument("--prompt-stdin", action="store_true", help="read the initial prompt from stdin")
+    parser.add_argument("--handoff", action="store_true", help="continue from shared project notes")
     parser.add_argument("--accounts-file")
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("--preview", action="store_true", help="target Warp Preview")
@@ -299,14 +333,15 @@ def main():
     try:
         if args.here:
             request, _ = _request(args.project, args.account, args.model, args.effort,
-                                  prompt, args.accounts_file)
+                                  prompt, args.accounts_file, handoff=args.handoff)
             _run(request)
         else:
             uri, config, payload = launch(args.project, args.account, model=args.model,
                                           effort=args.effort, prompt=prompt,
-                                          accounts_file=args.accounts_file, preview=args.preview)
+                                          accounts_file=args.accounts_file, preview=args.preview,
+                                          handoff=args.handoff)
             print(f"Requested {uri}\nPending files until Warp starts the command:\n{config}\n{payload}")
-    except (LaunchError, RegistryError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+    except (LaunchError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         print(f"Session Composer: {exc}", file=sys.stderr)
         return 1
     return 0

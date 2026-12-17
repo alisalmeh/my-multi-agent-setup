@@ -136,6 +136,7 @@ class WindowTest(unittest.TestCase):
             self.app.processEvents()
         args, kwargs = launch.call_args
         self.assertEqual(args, (self.project, "claude-personal"))
+        self.assertTrue(kwargs["handoff"])
         self.assertEqual((kwargs["model"], kwargs["effort"], kwargs["prompt"]),
                          ("sonnet", "high", "café 'quote'\nsecond line"))
         self.assertFalse(self.window.isVisible())

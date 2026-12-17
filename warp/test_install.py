@@ -4,7 +4,6 @@ import io
 import json
 import os
 from pathlib import Path
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -13,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from warp.install import install
+from warp.install_state import InstalledFiles
 from warp.uninstall import uninstall
 
 
@@ -103,15 +103,18 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(credential.stat().st_ino, credential_before.st_ino)
         self.assertEqual(credential.stat().st_mtime_ns, credential_before.st_mtime_ns)
 
-        tab_file = self.data / "warp-terminal/tab_configs/multi_agent_codex_work.toml"
-        tab = tomllib.loads(tab_file.read_text())
-        self.assertEqual(tab["color"], "cyan")
-        wrapper, = shlex.split(tab["panes"][0]["commands"][0])
+        self.assertFalse((self.data / "warp-terminal/tab_configs").exists())
+        root = self.data / "session-composer"
+        wrapper = root / "bin/codex-work"
+        launcher_help = subprocess.check_output(
+            [sys.executable, "-B", "-m", "warp.launch_session", "--help"], cwd=root / "app", text=True
+        )
+        self.assertIn("--handoff", launcher_help)
         argument = "café ' & $(false)"
         result = subprocess.check_output([wrapper, "--resume", argument], cwd=self.home, text=True)
         self.assertEqual(json.loads(result), [["--resume", argument], [None, str(codex), None, None]])
 
-        tracked = (accounts_file, settings, config, tab_file)
+        tracked = (accounts_file, settings, config, wrapper)
         snapshot = [(path.read_bytes(), path.stat().st_mtime_ns) for path in tracked]
         self.run_install("claude-personal", "codex-work", accounts_file=accounts_file)
         self.assertEqual([(path.read_bytes(), path.stat().st_mtime_ns) for path in tracked], snapshot)
@@ -135,14 +138,35 @@ class InstallerTest(unittest.TestCase):
         self.run_install("claude-work")
         for path, content in existing.items():
             self.assertEqual(path.read_bytes(), content)
-        tab = self.data / "warp-terminal/tab_configs/multi_agent_claude_work.toml"
-        entry = tomllib.loads(tab.read_text())["panes"][0]["commands"][0]
-        self.assertEqual(shlex.split(entry), [str(self.data / "session-composer/bin/claude-work")])
-        self.assertEqual(json.loads(subprocess.check_output(shlex.split(entry), text=True))[1],
+        wrapper = self.data / "session-composer/bin/claude-work"
+        self.assertEqual(json.loads(subprocess.check_output([wrapper], text=True))[1],
                          [str(home), None, None, None])
         self.run_uninstall()
         for path, content in existing.items():
             self.assertEqual(path.read_bytes(), content)
+
+    def test_upgrade_retires_only_unchanged_obsolete_files(self):
+        self.run_install("claude-work")
+        manifest = self.data / "session-composer/installed-files.json"
+        files = InstalledFiles(manifest)
+        tabs = self.data / "warp-terminal/tab_configs"
+        managed = tabs / "multi_agent_claude_work.toml"
+        edited = tabs / "multi_agent_codex_personal.toml"
+        custom = tabs / "my_tab_config_1.toml"
+        registry = manifest.parent / "app/warp/project_registry/cli.py"
+        self.assertFalse(registry.parent.exists())
+        files.write(managed, b'original')
+        files.write(edited, b'original')
+        files.write(registry, b'original')
+        edited.write_bytes(b'changed')
+        custom.write_bytes(b'name = "Multi-Agent Development"')
+
+        self.run_install("claude-work")
+        self.assertFalse(managed.exists())
+        self.assertFalse(registry.exists())
+        self.assertNotIn(str(managed), InstalledFiles(manifest).hashes)
+        self.assertEqual(edited.read_bytes(), b'changed')
+        self.assertEqual(custom.read_bytes(), b'name = "Multi-Agent Development"')
 
     def test_uninstall_reverses_install_and_preserves_profile_and_project_files(self):
         claude = self.home / ".claude-personal"
@@ -164,8 +188,9 @@ class InstallerTest(unittest.TestCase):
         history.mkdir()
         prefs = self.home / ".config/session-composer"
         prefs.mkdir(parents=True)
-        user_files = [codex / "auth.json", claude / ".credentials.json",
-                      history / "thread.jsonl", project / "notes", prefs / "projects.json"]
+        (project / ".session-composer").mkdir()
+        user_files = [codex / "auth.json", claude / ".credentials.json", history / "thread.jsonl",
+                      project / ".session-composer/handoff.md", prefs / "projects.json"]
         for path in user_files:
             path.write_bytes(b"synthetic user content")
 

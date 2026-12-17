@@ -27,6 +27,22 @@ Select **Multi-Agent Indigo** in Warp’s theme picker. For the Codex HUD, choos
   <img src="docs/screenshots/linux-composer-accounts.png" alt="Linux account picker with Personal on the left and Work on the right" width="41%" align="middle">
 </p>
 
+## Switch accounts mid-project
+
+1. Pick your project folder in **Session Composer**, select **Claude Work**
+   with **Ctrl+2**, and start your task.
+2. To switch, reopen Composer with the same folder, select **Codex Personal**
+   with **Ctrl+3**, leave the prompt blank, and press **Ctrl+Enter**.
+
+Both agents use the same working files and `.session-composer/handoff.md`.
+Composer asks each agent to read the note and update it at checkpoints.
+It creates a local `.gitignore` alongside the note. Run one agent at a time
+on the same task so their checkpoints stay consistent.
+The new session uses the selected account's model and usage quota. It picks up
+from the last saved checkpoint. Provider chats stay in their own profiles.
+For work already started in a regular CLI session, ask that agent once to write
+its current progress and next step to the handoff file.
+
 ## Keyboard shortcuts
 
 These keys work inside **Session Composer**.
@@ -63,7 +79,9 @@ provider’s sign-in prompt. To install a subset, pass `--account` once for each
 ## In Warp
 
 Tabs use the project and account name. Keep them in Warp’s vertical sidebar or use its native
-split panes. The Claude and Codex HUDs show the account, model, effort, context and usage when
+split panes. Composer opens sessions on demand and keeps the Warp menu free of permanent
+per-account presets. Your own tab layouts and shortcuts work as before.
+The Claude and Codex HUDs show the account, model, effort, context and usage when
 the provider supplies those fields. Claude Work uses orange in Composer and its HUD, and a gold
 tab from Warp’s named colour slots.
 

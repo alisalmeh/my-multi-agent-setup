@@ -1,8 +1,7 @@
 from pathlib import Path
 from uuid import uuid4
 
-from . import discovery
-from .models import (Candidate, DuplicateProjectError, Project,
+from .models import (Candidate, DuplicateProjectError, InvalidProjectError, Project,
                      ProjectNotFoundError, directory, display_name)
 from .storage import Storage, default_path
 
@@ -67,4 +66,11 @@ class ProjectRegistry:
         return project
 
     def discover(self, root="~/projects") -> list[Candidate]:
-        return discovery.discover(root, {_current_path(p) for p in self._storage.read()})
+        registered = {_current_path(project) for project in self._storage.read()}
+        base = directory(root)
+        try:
+            children = sorted(base.iterdir(), key=lambda p: (p.name.casefold(), p.name))
+            return [Candidate(path.name, path, path in registered) for path in children
+                    if not path.name.startswith(".") and not path.is_symlink() and path.is_dir()]
+        except OSError as exc:
+            raise InvalidProjectError(f"Cannot scan {base}: {exc}") from exc

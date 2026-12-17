@@ -5,8 +5,7 @@ import json
 from pathlib import Path
 import time
 
-from warp.files import atomic_json, file_lock, unique_keys, xdg_root
-from warp.project_registry.models import directory
+from warp.files import atomic_json, file_lock, project_directory, unique_keys, xdg_root
 
 
 def abbreviated_path(path):
@@ -73,7 +72,7 @@ class Preferences:
         data["recents"] = dict(sorted(recents.items(), key=lambda item: -item[1])[:10])
 
     def select(self, path, recent=False):
-        path = str(directory(path)) if recent else str(path)
+        path = str(project_directory(path) if recent else path)
         with self._edit() as data:
             data["last_project"] = path
             if recent:

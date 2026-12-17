@@ -32,7 +32,7 @@ def main():
         from PySide6.QtWidgets import QApplication, QMessageBox
         from .window import ComposerWindow
     except ImportError:
-        print("Session Composer requires PySide6. See warp/composer/README.md.", file=sys.stderr)
+        print("Session Composer requires PySide6. See warp/INSTALL.md.", file=sys.stderr)
         return 1
 
     app = QApplication([sys.argv[0]])

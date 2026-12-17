@@ -72,11 +72,7 @@ class LaunchTest(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(payload.parent.stat().st_mode), 0o700)
             content = config.read_text()
             expected_color = f'color = "{color}"'
-            static_config = Path(__file__).with_name("tab_configs") / (
-                row["id"].replace("-", "_") + ".toml"
-            )
             self.assertIn(expected_color, content.splitlines())
-            self.assertIn(expected_color, static_config.read_text().splitlines())
             self.assertIn("café", content)
             self.assertNotIn("line two", content)
             self.assertNotIn("[params.", content)
@@ -91,6 +87,38 @@ class LaunchTest(unittest.TestCase):
             self.assertEqual(env, [*expected_homes, None, str(self.accounts), None, None])
             self.assertFalse(config.exists())
             self.assertFalse(payload.parent.exists())
+
+    def test_project_handoff_survives_switching_accounts(self):
+        project_note = self.project / ".session-composer/handoff.md"
+        for account, task in (("claude-work", "Build the feature"), ("codex-personal", "")):
+            with self.subTest(account=account), patch("warp.launch_session.subprocess.run"):
+                _, config, payload = launch(self.project, account, prompt=task, handoff=True,
+                                            accounts_file=self.accounts)
+            self.addCleanup(clean_pending_files, config, payload)
+            self.assertNotIn("handoff.md", config.read_text())
+            subprocess.run(["bash", "-c", self.command(config)], check=True, timeout=5)
+            cwd, argv, env = json.loads(self.output.read_text())
+            self.assertEqual(cwd, str(self.project))
+            self.assertEqual(project_note.with_name(".gitignore").read_text(), "*\n")
+            self.assertIn("Read .session-composer/handoff.md", argv[-1])
+            self.assertEqual(stat.S_IMODE(project_note.stat().st_mode), 0o600)
+            if task:
+                self.assertEqual(env[:2], [str(self.root / "claude-work ' خانه"), None])
+                self.assertTrue(argv[-1].endswith(task))
+                project_note.write_text("Parser implemented. Next: test invalid input.")
+            else:
+                self.assertEqual(env[:2], [None, str(self.root / "codex-personal ' خانه")])
+                self.assertIn("continue from its next step", argv[-1])
+                self.assertEqual(project_note.read_text(), "Parser implemented. Next: test invalid input.")
+
+    def test_project_handoff_rejects_redirected_notes(self):
+        notes = self.project / ".session-composer"
+        notes.mkdir()
+        (notes / "handoff.md").symlink_to(self.accounts)
+        with patch("warp.launch_session.subprocess.run") as dispatch:
+            with self.assertRaisesRegex(LaunchError, "must be a regular file"):
+                launch(self.project, "claude-work", handoff=True, accounts_file=self.accounts)
+            dispatch.assert_not_called()
 
     def test_invalid_profiles_do_not_dispatch(self):
         with patch("warp.launch_session.subprocess.run") as dispatch:

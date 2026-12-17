@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
 )
 
 from warp.launch_session import TAB_COLORS, launch
-from warp.project_registry.models import RegistryError
 from . import providers
 from .state import abbreviated_path
 
@@ -120,8 +119,6 @@ class Picker(QDialog):
         self.numbered_rows = None
         self.columns = 1
         self.scroller = None
-        self.search = None
-        self.update_projects = None
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(6, 6, 6, 6)
         self.layout.setSpacing(2)
@@ -263,7 +260,7 @@ class ComposerWindow(QWidget):
         self.prompt = QPlainTextEdit()
         self.prompt.setObjectName("prompt")
         self.prompt.setAccessibleName("Optional initial prompt")
-        self.prompt.setPlaceholderText("Describe a task, explore an idea, or start building…")
+        self.prompt.setPlaceholderText("Describe a task or leave blank to continue from project notes…")
         self.prompt.setTabChangesFocus(True)
         self.prompt.setAcceptDrops(False)
         editor = QHBoxLayout()
@@ -522,7 +519,7 @@ class ComposerWindow(QWidget):
             self._scroll_rows(picker, rows)
             picker.update_projects = partial(self._project_rows, picker, layout)
             search.textChanged.connect(picker.update_projects)
-            self._project_rows(picker, layout, "")
+            picker.update_projects("")
             picker.layout.addWidget(button("Browse for folder…", self._browse, "quiet"))
         elif kind == "account":
             grid = QGridLayout()
@@ -579,10 +576,10 @@ class ComposerWindow(QWidget):
     @staticmethod
     def _clear(layout):
         while layout.count():
-            item = layout.takeAt(0)
-            if item.widget():
-                item.widget().hide()
-                item.widget().deleteLater()
+            widget = layout.takeAt(0).widget()
+            if widget:
+                widget.hide()
+                widget.deleteLater()
 
     def _project_rows(self, picker, layout, query):
         picker.rows.clear()
@@ -729,7 +726,7 @@ class ComposerWindow(QWidget):
         try:
             self.project = self.prefs.select(path, recent)
             self.error = ""
-        except (RegistryError, OSError, ValueError):
+        except (OSError, ValueError):
             self.error = "Choose an accessible folder and check Composer preferences permissions."
         self.model, self.effort = self.prefs.choices(self.account_id, self.project)
         self._refresh(render_projects=recent)
@@ -797,7 +794,7 @@ class ComposerWindow(QWidget):
             try:
                 launch(project, account, model=model, effort=effort, prompt=prompt,
                        accounts_file=self.metadata, preview=self.preview,
-                       expected_account=expected_account)
+                       expected_account=expected_account, handoff=True)
             except Exception as exc:
                 self.launch_finished.emit(request, f"Warp launch failed. {display(exc)}")
             else:

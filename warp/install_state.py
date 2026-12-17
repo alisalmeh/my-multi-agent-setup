@@ -13,6 +13,21 @@ SOURCE = Path(__file__).resolve().parent
 SERVER = "multi-agent-indigo"
 
 
+def obsolete_files(root):
+    tabs = root.parent / "warp-terminal/tab_configs"
+    registry = root / "app/warp/project_registry"
+    return (
+        {tabs / f"multi_agent_{provider}_{profile}.toml"
+         for provider in ("claude", "codex") for profile in ("personal", "work")}
+        | {registry / f"{module}.py" for module in
+           ("__init__", "__main__", "cli", "discovery", "models", "registry", "storage")}
+    )
+
+
+def regular_file(path):
+    return not path.is_symlink() and path.is_file() and path.resolve() == path
+
+
 class InstalledFiles:
     """Track only files created by the installer, with their installed contents."""
 
@@ -67,6 +82,21 @@ class InstalledFiles:
         self.hashes[key] = digest
         self.save_files()
 
+    def remove_obsolete(self):
+        for path in sorted(obsolete_files(self.path.parent)):
+            key = str(path)
+            if key not in self.hashes:
+                continue
+            if (path.exists() or path.is_symlink()) and (
+                not regular_file(path)
+                or hashlib.sha256(path.read_bytes()).hexdigest() != self.hashes[key]
+            ):
+                print(f"Keeping changed file {path}")
+                continue
+            path.unlink(missing_ok=True)
+            del self.hashes[key]
+            self.save_files()
+
 
 def venv_inventory(root, known=None):
     """Describe the files and links in an installer-created environment."""
@@ -108,6 +138,6 @@ def references_runtime(value, root):
 def runtime_files():
     paths = ["files.py", "launch_session.py", "statusline.sh", "composer/style.qss", "codex/statusline.py",
              "codex/ui-extensions-versioning.json"]
-    for pattern in ("composer/*.py", "composer/assets/*.svg", "project_registry/*.py"):
+    for pattern in ("composer/*.py", "composer/assets/*.svg"):
         paths.extend(str(path.relative_to(SOURCE)) for path in SOURCE.glob(pattern))
     return paths

@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from warp.files import project_directory
+
 
 class RegistryError(Exception):
     """Base error for registry clients."""
@@ -48,13 +50,9 @@ class Candidate:
 
 def directory(value) -> Path:
     try:
-        if str(value).strip():
-            path = Path(value).expanduser().resolve(strict=True)
-            if path.is_dir():
-                return path
-    except (OSError, RuntimeError, TypeError, ValueError):
-        pass
-    raise InvalidProjectError(f"Expected an accessible directory: {value!r}")
+        return project_directory(value)
+    except ValueError as exc:
+        raise InvalidProjectError(str(exc)) from exc
 
 
 def display_name(value: str) -> str:

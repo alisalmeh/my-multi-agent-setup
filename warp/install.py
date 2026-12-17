@@ -232,13 +232,6 @@ def install_files(accounts, binaries, tools, root):
         files.write(wrapper, contents, 0o755, required=True)
         files.write(local_bin / account.id, contents, 0o755)
 
-        template = SOURCE / "tab_configs" / (account.id.replace("-", "_") + ".toml")
-        tab = template.read_text(encoding="utf-8").replace(
-            f'commands = ["{account.id}"]',
-            "commands = [" + _toml_string(shlex.quote(str(wrapper))) + "]",
-        )
-        tomllib.loads(tab)
-        files.write(warp_data / "tab_configs" / ("multi_agent_" + template.name), tab.encode())
         try:
             configure_hud(account, python, app, metadata, files)
         except (OSError, ValueError, RuntimeError):
@@ -252,6 +245,7 @@ def install_files(accounts, binaries, tools, root):
     )
     files.write(data / "applications/io.github.my-multi-agent-setup.SessionComposer.desktop",
                 desktop.encode())
+    files.remove_obsolete()
     print(f"Open Session Composer from your application menu, or run {shlex.quote(str(composer))}.")
     print("In Warp, select the Multi-Agent Indigo theme.")
     if "codex" in binaries:

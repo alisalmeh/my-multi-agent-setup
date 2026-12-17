@@ -9,7 +9,6 @@ from unittest.mock import patch
 from warp.composer import providers
 from warp.composer.state import Preferences
 from warp.launch_session import LaunchError, launch, load_accounts
-from warp.project_registry.models import InvalidProjectError
 
 
 class ComposerStateTest(unittest.TestCase):
@@ -41,7 +40,7 @@ class ComposerStateTest(unittest.TestCase):
         self.assertNotIn(str(project), reread.data["recents"])
         self.assertIn(str(project), reread.data["favorites"])
         self.assertTrue(project.is_dir())
-        with self.assertRaises(InvalidProjectError):
+        with self.assertRaises(ValueError):
             reread.select(self.root / "missing", recent=True)
 
     def test_recents_bound_and_no_lost_updates_between_instances(self):

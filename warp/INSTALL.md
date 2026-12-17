@@ -1,15 +1,5 @@
 # Linux and Warp
 
-Run the installer from the checkout as your desktop user.
-
-```bash
-./install-linux.sh
-```
-
-Open **Session Composer** from your application menu. Pick a folder, account,
-model and effort, then press **Ctrl+Enter**. Warp opens a tab named
-`project · account` in the folder you picked.
-
 ## Requirements
 
 - **Warp Stable** with a registered `warp://` handler.
@@ -31,12 +21,6 @@ working Composer environment already there.
 | Codex Personal | `codex-personal` | `~/.codex-personal` | Silver |
 | Codex Work | `codex-work` | `~/.codex-work` | Mint |
 
-Pass `--account` once for each profile you want to install.
-
-```bash
-./install-linux.sh --account claude-personal --account codex-work
-```
-
 For existing profiles in other folders, copy
 [accounts.example.json](accounts.example.json) to `accounts.local.json`, edit
 the homes or labels, then pass `--accounts-file accounts.local.json`. Keep the
@@ -46,7 +30,7 @@ or `CODEX_HOME` to keep each account in its own folder.
 Run the account's command and follow the provider's sign-in prompt the first
 time. The commands are installed under `~/.local/bin`. For an existing
 command with the same name, the installer keeps it and the Warp tabs use
-their own installed launchers. Profile settings, logins and history stay
+the resolved provider executable and profile metadata. Profile settings, logins and history stay
 in their existing folders.
 
 ## The Warp look
@@ -61,16 +45,10 @@ in their existing folders.
   selected Codex profile. In a fresh session, use `/statusline` → **Choose a
   status line provider** → **Multi-Agent Indigo** to activate it.
 
-The [Composer guide](composer/README.md) lists its keyboard shortcuts. To open
-it with a desktop-wide shortcut, bind the command printed by the installer
-in your desktop's keyboard settings.
-
-For a direct Warp launch, open one of the installed Tab Configs. Warp asks
-for a project folder and session name.
-
-```bash
-xdg-open 'warp://tab_config/multi_agent_claude_work'
-```
+Open a project from Composer for account switching with shared notes.
+Existing custom layouts, such as **Multi-Agent Development**, can still call
+the account commands directly for a side-by-side session. Account commands
+pass arguments straight to the provider CLI, including sign-in and resume.
 
 ## Warp differences
 
@@ -87,26 +65,30 @@ xdg-open 'warp://tab_config/multi_agent_claude_work'
 - **Warp Preview.** The checkout launcher accepts `--preview` when the
   `warppreview://` handler is registered. Live testing covered Warp Stable.
 
-See the [launcher guide](LAUNCHER.md) for running straight from the checkout.
+## Run from the checkout
+
+Use Python 3.11+ with PySide6 Essentials in a virtual environment for the
+desktop app. The standalone launcher uses the standard library.
+
+```bash
+python3 -B -m warp.composer --agent claude-work
+python3 -B -m warp.launch_session codex-personal --project "$PWD" --handoff
+```
+
+Both entry points accept `--accounts-file PATH` and `--preview`.
+The launcher also accepts `--here` to run in the current terminal,
+`--model`, `--effort`, and `--prompt-stdin`. Initial prompts are CLI arguments
+and may appear in local process inspection and provider history.
+The [standalone Project Registry](project_registry/README.md) is available
+from the checkout for users who manage project references by CLI.
 
 ## Update
 
 Re-run `./install-linux.sh` with the same account options to refresh the
-installed copy. Existing custom HUD settings and conflicting user files take
-precedence.
+installed copy. The update removes earlier per-account Warp presets that still
+match the installer records. Edited presets, custom layouts and shortcuts
+are preserved.
 
-## Uninstall
-
-Close Composer and run the uninstaller with the same `XDG_DATA_HOME` as setup.
-
-```bash
-./uninstall-linux.sh --dry-run
-./uninstall-linux.sh
-```
-
-Uninstall removes recorded, unchanged launch files and reverses the HUD
-entries added by the installer. It keeps profiles, credentials, conversation
-history, projects, preferences and unrelated provider settings. Reused or
-modified environments and edited integration files are preserved. Older
-installs can remove their recorded launch files. HUD entries and environments
-whose ownership was never recorded stay in place.
+Close Composer before uninstalling and use the same `XDG_DATA_HOME` as setup.
+The uninstaller preserves edited integration files, preferences, and any
+environment or HUD setting whose ownership was never recorded.
